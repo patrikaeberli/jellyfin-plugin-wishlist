@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "v1.1: Bibliothek prüfen, mehrere Wünschende, Du-Meldungen",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.1.0/wishlist_1.1.0.0.zip",
+        "checksum": "8d2998d9d04685b5584373987ff087dd",
+        "timestamp": "2026-12-17T18:40:44Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "Fix Map method and class brace",
         "targetAbi": "12.4.0.0",
