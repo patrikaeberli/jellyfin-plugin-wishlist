@@ -3,7 +3,6 @@ using System.Security.Claims;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Providers;
-using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -118,12 +117,12 @@ public class WishController : ControllerBase
 
     private bool IsAdmin => User.IsInRole("Administrator");
 
-    private static Suggestion Map(RemoteSearchResult r, string type) => new(
-        r.Name ?? "",
-        r.ProductionYear,
-        type,r.ProviderIds != null && r.ProviderIds.TryGetValue(nameof(MediaBrowser.Model.Entities.MetadataProvider.Tmdb), out var tmdb) ? tmdb : null,r.ProviderIds != null && r.ProviderIds.TryGetValue(MetadataProvider.Tmdb.ToString(), out var tmdb) ? tmdb : null,
-        r.ImageUrl,
-        r.Overview);
+    private static Suggestion Map(RemoteSearchResult r, string type)
+    {
+        string? tmdb = null;
+        r.ProviderIds?.TryGetValue("Tmdb", out tmdb);
+        return new Suggestion(r.Name ?? "", r.ProductionYear, type, tmdb, r.ImageUrl, r.Overview);
+    }
 }
 
 public record Suggestion(string Title, int? Year, string Type, string? TmdbId, string? ImageUrl, string? Overview);
