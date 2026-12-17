@@ -101,15 +101,20 @@
         async function loadStorage() {
             const s = await api('Storage');
             if (!s.available) return;
-            const tb = (b) => (b / 1e12).toFixed(1) + ' TB';
+            // unter 1 TB in GB anzeigen, sonst TB
+            const size = (b) => b >= 1e12 ? (b / 1e12).toFixed(1) + ' TB' : Math.round(b / 1e9) + ' GB';
+            const pct = s.usedBytes / s.totalBytes * 100;
+            const pctText = pct > 0 && pct < 1 ? '< 1' : String(s.percent);
             const msg = s.level === 'full'
                 ? '⚠ Speicher fast voll – wir brauchen mehr Speicherplatz!'
                 : s.level === 'warn' ? 'Der Speicher wird langsam knapp.' : null;
             storage.className = 'wl-storage ' + s.level;
-            storage.replaceChildren(
-                el('div', { class: 'wl-storage-text' }, `Speicher: ${s.percent} % · ${tb(s.usedBytes)} / ${tb(s.totalBytes)} belegt`),
-                el('div', { class: 'wl-bar' }, el('div', { class: 'wl-bar-fill', style: `width:${Math.min(s.percent, 100)}%` })),
-                msg ? el('div', { class: 'wl-storage-msg' }, msg) : null);
+            const parts = [
+                el('div', { class: 'wl-storage-text' }, `Speicher: ${pctText} % · ${size(s.usedBytes)} / ${size(s.totalBytes)} belegt`),
+                el('div', { class: 'wl-bar' }, el('div', { class: 'wl-bar-fill', style: `width:${Math.min(Math.max(pct, 0.5), 100)}%` })),
+            ];
+            if (msg) parts.push(el('div', { class: 'wl-storage-msg' }, msg));
+            storage.replaceChildren(...parts);
         }
 
         // Admin: Namen. Normale User sehen nur ihre eigenen Wünsche → "Du" / "Du und 2 andere"
