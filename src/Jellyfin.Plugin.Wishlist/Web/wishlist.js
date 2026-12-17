@@ -57,6 +57,7 @@
         let isAdmin = false;
         try { isAdmin = !!(await client().getCurrentUser()).Policy.IsAdministrator; } catch (e) { /* egal */ }
 
+        const storage = el('div', { class: 'wl-storage' });
         const input = el('input', { class: 'wl-input', type: 'search', placeholder: 'Film oder Serie eingeben…', autocomplete: 'off' });
         const status = el('div', { class: 'wl-status' });
         const results = el('div', { class: 'wl-list' });
@@ -69,7 +70,7 @@
             el('div', { class: 'wl-dialog' },
                 el('div', { class: 'wl-head' }, 'Wunschliste',
                     el('button', { class: 'wl-close', type: 'button', onclick: close }, '✕')),
-                input, status, results,
+                storage, input, status, results,
                 el('div', { class: 'wl-sub' }, isAdmin ? 'Alle Wünsche' : 'Deine Wünsche'),
                 wishes));
         document.body.append(overlay);
@@ -94,6 +95,21 @@
                     onclick: async () => { await api('Wishes/' + w.Id, 'DELETE'); loadWishes(); },
                 }, '✓ Erledigt') : null))
                 : [el('div', { class: 'wl-meta' }, 'Noch keine Wünsche.')]));
+        }
+
+        // Speicherbalken: "50 % · 10.0 TB / 20.0 TB belegt", grün / orange / rot
+        async function loadStorage() {
+            const s = await api('Storage');
+            if (!s.available) return;
+            const tb = (b) => (b / 1e12).toFixed(1) + ' TB';
+            const msg = s.level === 'full'
+                ? '⚠ Speicher fast voll – wir brauchen mehr Speicherplatz!'
+                : s.level === 'warn' ? 'Der Speicher wird langsam knapp.' : null;
+            storage.className = 'wl-storage ' + s.level;
+            storage.replaceChildren(
+                el('div', { class: 'wl-storage-text' }, `Speicher: ${s.percent} % · ${tb(s.usedBytes)} / ${tb(s.totalBytes)} belegt`),
+                el('div', { class: 'wl-bar' }, el('div', { class: 'wl-bar-fill', style: `width:${Math.min(s.percent, 100)}%` })),
+                msg ? el('div', { class: 'wl-storage-msg' }, msg) : null);
         }
 
         // Admin: Namen. Normale User sehen nur ihre eigenen Wünsche → "Du" / "Du und 2 andere"
@@ -160,6 +176,7 @@
         }
         input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 400); });
         loadWishes().catch(() => {});
+        loadStorage().catch(() => {});
     }
 
     /* ---------- Kachel unter "My Media" ---------- */
@@ -216,6 +233,15 @@
 .wl-desc{opacity:.75;font-size:.82em;margin-top:.2em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .wl-btn{background:#333;color:#eee;border:0;border-radius:5px;padding:.5em .9em;cursor:pointer;flex:none}
 .wl-btn.primary{background:#00a4dc;color:#fff}
+.wl-storage{margin-bottom:1em;font-size:.9em}
+.wl-storage-text{opacity:.8;margin-bottom:.3em}
+.wl-bar{height:8px;background:#333;border-radius:4px;overflow:hidden}
+.wl-bar-fill{height:100%;background:#2e7d32;transition:width .4s}
+.wl-storage.warn .wl-bar-fill{background:#f9a825}
+.wl-storage.full .wl-bar-fill{background:#c62828}
+.wl-storage-msg{margin-top:.5em;padding:.5em .8em;border-radius:5px;font-weight:600}
+.wl-storage.warn .wl-storage-msg{background:rgba(249,168,37,.15);color:#f9a825}
+.wl-storage.full .wl-storage-msg{background:rgba(198,40,40,.2);color:#ff6b6b}
 .wl-btn.exists{background:#2e7d32;color:#fff}
 .wl-count{margin-left:.5em;background:#aa5cc3;color:#fff;border-radius:10px;padding:0 .5em;font-size:.9em}
 .wl-btn:disabled{opacity:.6;cursor:default}

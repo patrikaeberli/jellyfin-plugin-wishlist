@@ -82,6 +82,52 @@ public class WishController : ControllerBase
         return Ok(result);
     }
 
+    // ---- Speicherplatz aller Laufwerke, auf denen Bibliotheken liegen ----
+    [HttpGet("Storage")]
+    [Authorize]
+    public IActionResult Storage()
+    {
+        // Alle Mountpoints, längste zuerst (damit /mnt/media vor / gewinnt)
+        var drives = DriveInfo.GetDrives()
+            .Where(d => { try { return d.IsReady && d.TotalSize > 0; } catch { return false; } })
+            .OrderByDescending(d => d.RootDirectory.FullName.Length)
+            .ToList();
+
+        // Für jeden Bibliothekspfad das Laufwerk finden, jedes Laufwerk nur einmal zählen
+        var used = new Dictionary<string, DriveInfo>();
+        foreach (var path in _library.GetVirtualFolders().SelectMany(f => f.Locations ?? Array.Empty<string>()))
+        {
+            var full = Path.GetFullPath(path).TrimEnd('/') + "/";
+            var drive = drives.FirstOrDefault(d => full.StartsWith(d.RootDirectory.FullName.TrimEnd('/') + "/", StringComparison.Ordinal));
+            if (drive != null)
+            {
+                used[drive.RootDirectory.FullName] = drive;
+            }
+        }
+
+        if (used.Count == 0)
+        {
+            return Ok(new { available = false });
+        }
+
+        // Dasselbe Dateisystem an zwei Mountpoints (z.B. Bind-Mounts im LXC) nur einmal zählen
+        var unique = used.Values.GroupBy(d => (d.TotalSize, d.AvailableFreeSpace)).Select(g => g.First()).ToList();
+        long total = unique.Sum(d => d.TotalSize);
+        long free = unique.Sum(d => d.AvailableFreeSpace);
+        long usedBytes = total - free;
+        var percent = (int)Math.Round(usedBytes * 100.0 / total);
+
+        return Ok(new
+        {
+            available = true,
+            usedBytes,
+            totalBytes = total,
+            percent,
+            // ok < 75 % ≤ warn < 90 % ≤ full
+            level = percent >= 90 ? "full" : percent >= 75 ? "warn" : "ok",
+        });
+    }
+
     // ---- Wünsche lesen: Admins sehen alle, normale User nur ihre eigenen ----
     [HttpGet("Wishes")]
     [Authorize]
