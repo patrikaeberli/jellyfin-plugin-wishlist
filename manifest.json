@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "1.2.1.0",
+        "changelog": "Speicheranzeige: null entfernt, GB unter 1 TB",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.2.1/wishlist_1.2.1.0.zip",
+        "checksum": "ed5f22e7c1790f088acb9d712c490161",
+        "timestamp": "2026-12-17T19:06:19Z"
+      },
+      {
         "version": "1.2.0.0",
         "changelog": "Speicheranzeige in der Wunschliste",
         "targetAbi": "12.4.0.0",
