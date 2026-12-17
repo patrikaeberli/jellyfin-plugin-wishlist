@@ -6,40 +6,7 @@
     "overview": "Filme und Serien wünschen",
     "owner": "patrikaeberli",
     "category": "General",
-    "imageUrl": "",
-    "versions": [
-      {
-        "version": "1.2.1.0",
-        "changelog": "Speicheranzeige: null entfernt, GB unter 1 TB",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.2.1/wishlist_1.2.1.0.zip",
-        "checksum": "ed5f22e7c1790f088acb9d712c490161",
-        "timestamp": "2026-12-17T19:06:19Z"
-      },
-      {
-        "version": "1.2.0.0",
-        "changelog": "Speicheranzeige in der Wunschliste",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.2.0/wishlist_1.2.0.0.zip",
-        "checksum": "9b49284a7bbd7d5a2334eeafc64ffcfe",
-        "timestamp": "2026-12-17T18:48:08Z"
-      },
-      {
-        "version": "1.1.0.0",
-        "changelog": "v1.1: Bibliothek prüfen, mehrere Wünschende, Du-Meldungen",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.1.0/wishlist_1.1.0.0.zip",
-        "checksum": "8d2998d9d04685b5584373987ff087dd",
-        "timestamp": "2026-12-17T18:40:44Z"
-      },
-      {
-        "version": "1.0.0.0",
-        "changelog": "Fix Map method and class brace",
-        "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.0.0/wishlist_1.0.0.0.zip",
-        "checksum": "4f3da8b997ec43551e4584eb9caf1515",
-        "timestamp": "2026-12-17T18:23:16Z"
-      }
-    ]
+    "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
+    "versions": []
   }
 ]
