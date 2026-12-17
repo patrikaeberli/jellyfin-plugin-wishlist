@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Security.Claims;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Providers;
 using Microsoft.AspNetCore.Authorization;
@@ -18,11 +20,13 @@ namespace Jellyfin.Plugin.Wishlist;
 public class WishController : ControllerBase
 {
     private readonly IProviderManager _providers;
+    private readonly ILibraryManager _library;
     private readonly WishStore _store;
 
-    public WishController(IProviderManager providers, WishStore store)
+    public WishController(IProviderManager providers, ILibraryManager library, WishStore store)
     {
         _providers = providers;
+        _library = library;
         _store = store;
     }
 
@@ -67,6 +71,12 @@ public class WishController : ControllerBase
             .Concat(series.Take(8).Select(r => Map(r, "Serie")))
             .GroupBy(r => (r.Title.ToLowerInvariant(), r.Year, r.Type))   // Duplikate verschiedener Provider
             .Select(g => g.First())
+            .Select(s =>
+            {
+                // Schon auf dem Server? → im UI "Schon vorhanden" statt "Wünschen"
+                var item = FindInLibrary(s.TmdbId, s.Type, s.Title, s.Year);
+                return item == null ? s : s with { InLibrary = true, LibraryItemId = item.Id.ToString("N") };
+            })
             .ToList();
 
         return Ok(result);
@@ -77,8 +87,23 @@ public class WishController : ControllerBase
     [Authorize]
     public IActionResult GetWishes()
     {
-        var all = _store.GetAll().OrderByDescending(w => w.Created);
-        return Ok(IsAdmin ? all : all.Where(w => w.UserId == UserId));
+        var me = UserId;
+        var list = _store.GetAll()
+            .Where(w => IsAdmin || w.Requesters.Any(r => r.UserId == me))
+            .OrderByDescending(w => w.Requesters.Count)      // meistgewünscht zuoberst
+            .ThenByDescending(w => w.Created)
+            .Select(w => new
+            {
+                w.Id,
+                w.Title,
+                w.Year,
+                w.Type,
+                w.TmdbId,
+                w.ImageUrl,
+                w.Created,
+                RequestedBy = w.Requesters.Select(r => r.UserName).ToList(),
+            });
+        return Ok(list);
     }
 
     // ---- Wunsch abschicken ----
@@ -98,13 +123,30 @@ public class WishController : ControllerBase
             Type = req.Type == "Serie" ? "Serie" : "Film",
             TmdbId = req.TmdbId,
             ImageUrl = req.ImageUrl,
-            UserId = UserId,
-            UserName = User.FindFirstValue(ClaimTypes.Name) ?? "?",
         };
 
-        return _store.Add(wish, out var existing)
-            ? Ok(new { ok = true, message = $"„{wish.Title}“ ist auf der Wunschliste." })
-            : Ok(new { ok = false, message = $"„{existing.Title}“ wurde schon von {existing.UserName} gewünscht." });
+        // Gibt es den Titel schon auf dem Server?
+        var inLibrary = FindInLibrary(wish.TmdbId, wish.Type, wish.Title, wish.Year);
+        if (inLibrary != null)
+        {
+            return Ok(new
+            {
+                ok = false,
+                exists = true,
+                itemId = inLibrary.Id.ToString("N"),
+                message = $"„{inLibrary.Name}“ gibt es bereits auf dem Server.",
+            });
+        }
+
+        var who = new Requester { UserId = UserId, UserName = User.FindFirstValue(ClaimTypes.Name) ?? "?" };
+        var result = _store.Add(wish, who, out var stored);
+        var text = WhoWishes(stored.Requesters.Count - 1, stored.Title);
+
+        return result switch
+        {
+            AddResult.AlreadyMine => Ok(new { ok = false, message = text + " bereits." }),
+            _ => Ok(new { ok = true, message = text + "." }),
+        };
     }
 
     // ---- Wunsch löschen (nur Admins, z.B. wenn erledigt) ----
@@ -117,6 +159,41 @@ public class WishController : ControllerBase
 
     private bool IsAdmin => User.IsInRole("Administrator");
 
+    /// <summary>"Du wünschst „X“" / "Du und eine weitere Person wünschen „X“" / "Du und 2 andere wünschen „X“"</summary>
+    private static string WhoWishes(int others, string title) => others switch
+    {
+        <= 0 => $"Du wünschst „{title}“",
+        1 => $"Du und eine weitere Person wünschen „{title}“",
+        _ => $"Du und {others} andere wünschen „{title}“",
+    };
+
+    /// <summary>Sucht einen Titel in der Bibliothek, zuerst per TMDB-ID, sonst per Name + Jahr.</summary>
+    private BaseItem? FindInLibrary(string? tmdbId, string type, string title, int? year)
+    {
+        bool TypeMatches(BaseItem i) => type == "Serie" ? i is Series : i is Movie;
+
+        if (!string.IsNullOrEmpty(tmdbId))
+        {
+            var byId = _library.GetItemList(new InternalItemsQuery
+            {
+                Recursive = true,
+                HasAnyProviderId = new Dictionary<string, string> { ["Tmdb"] = tmdbId },
+            }).FirstOrDefault(TypeMatches);
+            if (byId != null)
+            {
+                return byId;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        return _library.GetItemList(new InternalItemsQuery { Recursive = true, Name = title })
+            .FirstOrDefault(i => TypeMatches(i) && (year == null || i.ProductionYear == null || i.ProductionYear == year));
+    }
+
     private static Suggestion Map(RemoteSearchResult r, string type)
     {
         string? tmdb = null;
@@ -125,7 +202,12 @@ public class WishController : ControllerBase
     }
 }
 
-public record Suggestion(string Title, int? Year, string Type, string? TmdbId, string? ImageUrl, string? Overview);
+public record Suggestion(string Title, int? Year, string Type, string? TmdbId, string? ImageUrl, string? Overview)
+{
+    public bool InLibrary { get; init; }
+
+    public string? LibraryItemId { get; init; }
+}
 
 public class WishRequest
 {

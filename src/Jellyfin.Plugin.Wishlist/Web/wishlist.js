@@ -86,7 +86,9 @@
                 poster(w.ImageUrl),
                 el('div', { class: 'wl-main' },
                     el('div', { class: 'wl-title' }, w.Title, w.Year ? ` (${w.Year})` : ''),
-                    el('div', { class: 'wl-meta' }, `${w.Type} · gewünscht von ${w.UserName} · ${new Date(w.Created).toLocaleDateString('de-CH')}`)),
+                    el('div', { class: 'wl-meta' }, `${w.Type} · ${new Date(w.Created).toLocaleDateString('de-CH')}`),
+                    el('div', { class: 'wl-meta' }, whoText(w.RequestedBy || []),
+                        (w.RequestedBy || []).length > 1 ? el('span', { class: 'wl-count' }, `${w.RequestedBy.length}×`) : null)),
                 isAdmin ? el('button', {
                     class: 'wl-btn', type: 'button', title: 'Erledigt / entfernen',
                     onclick: async () => { await api('Wishes/' + w.Id, 'DELETE'); loadWishes(); },
@@ -94,11 +96,34 @@
                 : [el('div', { class: 'wl-meta' }, 'Noch keine Wünsche.')]));
         }
 
+        // Admin: Namen. Normale User sehen nur ihre eigenen Wünsche → "Du" / "Du und 2 andere"
+        function whoText(names) {
+            if (isAdmin) return 'gewünscht von ' + names.join(', ');
+            const others = names.length - 1;
+            if (others <= 0) return 'Du wünschst das';
+            if (others === 1) return 'Du und eine weitere Person wünschen das';
+            return `Du und ${others} andere wünschen das`;
+        }
+
+        // Detailseite eines vorhandenen Titels öffnen
+        function openItem(id) {
+            close();
+            location.hash = '#/details?id=' + id + '&serverId=' + client().serverId();
+        }
+
+        function markExisting(btn, id) {
+            btn.disabled = false;
+            btn.className = 'wl-btn exists';
+            btn.textContent = '✓ Schon vorhanden';
+            btn.onclick = (e) => { e.stopPropagation(); openItem(id); };
+        }
+
         async function send(s, btn) {
             btn.disabled = true;
             try {
                 const r = await api('Wishes', 'POST', s);
                 toast(r.message, r.ok);
+                if (r.exists) { markExisting(btn, r.itemId); return; }
                 btn.textContent = r.ok ? '✓ Gewünscht' : 'Schon gewünscht';
                 loadWishes();
             } catch (e) {
@@ -118,7 +143,9 @@
                 if (my !== seq) return;   // veraltete Antwort ignorieren
                 status.textContent = list.length ? '' : 'Nichts gefunden.';
                 results.replaceChildren(...list.map((s) => {
-                    const btn = el('button', { class: 'wl-btn primary', type: 'button', onclick: () => send(s, btn) }, 'Wünschen');
+                    const btn = el('button', { class: 'wl-btn primary', type: 'button' }, 'Wünschen');
+                    if (s.InLibrary) markExisting(btn, s.LibraryItemId);
+                    else btn.onclick = () => send(s, btn);
                     return el('div', { class: 'wl-row' },
                         poster(s.ImageUrl),
                         el('div', { class: 'wl-main' },
@@ -189,6 +216,8 @@
 .wl-desc{opacity:.75;font-size:.82em;margin-top:.2em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .wl-btn{background:#333;color:#eee;border:0;border-radius:5px;padding:.5em .9em;cursor:pointer;flex:none}
 .wl-btn.primary{background:#00a4dc;color:#fff}
+.wl-btn.exists{background:#2e7d32;color:#fff}
+.wl-count{margin-left:.5em;background:#aa5cc3;color:#fff;border-radius:10px;padding:0 .5em;font-size:.9em}
 .wl-btn:disabled{opacity:.6;cursor:default}
 .wl-btn:focus,.wl-input:focus{outline:2px solid #00a4dc}
 .wl-toast{position:fixed;bottom:2em;left:50%;transform:translateX(-50%);z-index:100000;background:#444;color:#fff;padding:.8em 1.4em;border-radius:6px;font-size:1.05em;box-shadow:0 4px 20px rgba(0,0,0,.5)}

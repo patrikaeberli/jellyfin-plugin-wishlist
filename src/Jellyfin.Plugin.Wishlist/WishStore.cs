@@ -1,7 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MediaBrowser.Common.Configuration;
 
 namespace Jellyfin.Plugin.Wishlist;
+
+/// <summary>Eine Person, die einen Titel gewünscht hat.</summary>
+public class Requester
+{
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public DateTime Date { get; set; } = DateTime.UtcNow;
+}
 
 public class Wish
 {
@@ -11,9 +20,24 @@ public class Wish
     public string Type { get; set; } = "Film";          // "Film" oder "Serie"
     public string? TmdbId { get; set; }
     public string? ImageUrl { get; set; }
-    public string UserId { get; set; } = "";
-    public string UserName { get; set; } = "";
     public DateTime Created { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Alle, die diesen Titel wünschen (erster = ursprünglicher Wunsch).</summary>
+    public List<Requester> Requesters { get; set; } = new();
+
+    // Felder aus v1.0 – werden beim Laden in Requesters übernommen
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UserId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UserName { get; set; }
+}
+
+public enum AddResult
+{
+    Added,          // neuer Wunsch
+    Joined,         // bestehender Wunsch, Person neu dazugekommen
+    AlreadyMine,    // Person hatte das schon gewünscht
 }
 
 /// <summary>
@@ -41,25 +65,34 @@ public class WishStore
         }
     }
 
-    /// <summary>Fügt einen Wunsch hinzu. Gibt false zurück, wenn es ihn schon gibt.</summary>
-    public bool Add(Wish wish, out Wish existing)
+    /// <summary>Wunsch hinzufügen oder die Person beim bestehenden Wunsch ergänzen.</summary>
+    public AddResult Add(Wish wish, Requester who, out Wish stored)
     {
         lock (_lock)
         {
             var list = Load();
-            var dup = list.FirstOrDefault(w =>
+            var existing = list.FirstOrDefault(w =>
                 (!string.IsNullOrEmpty(wish.TmdbId) && w.TmdbId == wish.TmdbId && w.Type == wish.Type)
-                || (string.Equals(w.Title, wish.Title, StringComparison.OrdinalIgnoreCase) && w.Year == wish.Year));
-            if (dup != null)
+                || (string.Equals(w.Title, wish.Title, StringComparison.OrdinalIgnoreCase) && w.Year == wish.Year && w.Type == wish.Type));
+
+            if (existing == null)
             {
-                existing = dup;
-                return false;
+                wish.Requesters.Add(who);
+                list.Add(wish);
+                Save(list);
+                stored = wish;
+                return AddResult.Added;
             }
 
-            list.Add(wish);
+            stored = existing;
+            if (existing.Requesters.Any(r => r.UserId == who.UserId))
+            {
+                return AddResult.AlreadyMine;
+            }
+
+            existing.Requesters.Add(who);
             Save(list);
-            existing = wish;
-            return true;
+            return AddResult.Joined;
         }
     }
 
@@ -85,7 +118,21 @@ public class WishStore
             return new List<Wish>();
         }
 
-        return JsonSerializer.Deserialize<List<Wish>>(File.ReadAllText(_file)) ?? new List<Wish>();
+        var list = JsonSerializer.Deserialize<List<Wish>>(File.ReadAllText(_file)) ?? new List<Wish>();
+
+        // Migration v1.0 → v1.1: einzelner User → Requesters-Liste
+        foreach (var w in list.Where(w => w.Requesters.Count == 0 && !string.IsNullOrEmpty(w.UserId)))
+        {
+            w.Requesters.Add(new Requester { UserId = w.UserId!, UserName = w.UserName ?? "?", Date = w.Created });
+        }
+
+        foreach (var w in list)
+        {
+            w.UserId = null;
+            w.UserName = null;
+        }
+
+        return list;
     }
 
     private void Save(List<Wish> list)
