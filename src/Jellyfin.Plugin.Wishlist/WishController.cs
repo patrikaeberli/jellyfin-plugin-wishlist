@@ -121,8 +121,7 @@ public class WishController : ControllerBase
     private static Suggestion Map(RemoteSearchResult r, string type) => new(
         r.Name ?? "",
         r.ProductionYear,
-        type,
-        r.ProviderIds != null && r.ProviderIds.TryGetValue(MetadataProvider.Tmdb.ToString(), out var tmdb) ? tmdb : null,
+        type,r.ProviderIds != null && r.ProviderIds.TryGetValue(nameof(MediaBrowser.Model.Entities.MetadataProvider.Tmdb), out var tmdb) ? tmdb : null,r.ProviderIds != null && r.ProviderIds.TryGetValue(MetadataProvider.Tmdb.ToString(), out var tmdb) ? tmdb : null,
         r.ImageUrl,
         r.Overview);
 }
