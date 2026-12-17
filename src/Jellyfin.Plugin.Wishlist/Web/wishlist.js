@@ -1,0 +1,205 @@
+/*
+ * Wunschliste – Web-Teil
+ * 1. Fügt unter "My Media" eine Kachel "Wunschliste" hinzu
+ * 2. Klick öffnet ein Fenster: Titel tippen → Vorschläge → anklicken → Wunsch abgeschickt
+ * Läuft im Browser innerhalb von jellyfin-web, nutzt dessen globales ApiClient-Objekt.
+ */
+(function () {
+    'use strict';
+    if (window.__wunschliste) return;
+    window.__wunschliste = true;
+
+    /* ---------- API ---------- */
+
+    function client() {
+        return window.ApiClient && window.ApiClient.accessToken && window.ApiClient.accessToken() ? window.ApiClient : null;
+    }
+
+    async function api(path, method, body) {
+        const ac = client();
+        const res = await fetch(ac.getUrl('Wishlist/' + path), {
+            method: method || 'GET',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: 'MediaBrowser Token="' + ac.accessToken() + '"',
+            },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.status === 204 ? null : res.json();
+    }
+
+    /* ---------- Mini-Helfer: Element bauen ---------- */
+
+    function el(tag, attrs, ...children) {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+            if (v == null) continue;
+            if (k === 'class') e.className = v;
+            else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+            else e.setAttribute(k, v);
+        }
+        for (const c of children.flat()) if (c != null) e.append(c instanceof Node ? c : String(c));
+        return e;
+    }
+
+    function toast(text, ok) {
+        const t = el('div', { class: 'wl-toast' + (ok ? ' ok' : '') }, text);
+        document.body.append(t);
+        setTimeout(() => t.remove(), 3500);
+    }
+
+    /* ---------- Fenster ---------- */
+
+    async function openDialog() {
+        if (document.querySelector('.wl-overlay')) return;
+
+        let isAdmin = false;
+        try { isAdmin = !!(await client().getCurrentUser()).Policy.IsAdministrator; } catch (e) { /* egal */ }
+
+        const input = el('input', { class: 'wl-input', type: 'search', placeholder: 'Film oder Serie eingeben…', autocomplete: 'off' });
+        const status = el('div', { class: 'wl-status' });
+        const results = el('div', { class: 'wl-list' });
+        const wishes = el('div', { class: 'wl-list' });
+
+        const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+        const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Backspace' && e.target !== input) { e.preventDefault(); close(); } };
+
+        const overlay = el('div', { class: 'wl-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+            el('div', { class: 'wl-dialog' },
+                el('div', { class: 'wl-head' }, 'Wunschliste',
+                    el('button', { class: 'wl-close', type: 'button', onclick: close }, '✕')),
+                input, status, results,
+                el('div', { class: 'wl-sub' }, isAdmin ? 'Alle Wünsche' : 'Deine Wünsche'),
+                wishes));
+        document.body.append(overlay);
+        document.addEventListener('keydown', onKey, true);
+        setTimeout(() => input.focus(), 50);
+
+        const poster = (url) => url
+            ? el('img', { class: 'wl-poster', src: url, loading: 'lazy', alt: '' })
+            : el('div', { class: 'wl-poster' });
+
+        async function loadWishes() {
+            const list = await api('Wishes');
+            wishes.replaceChildren(...(list.length ? list.map((w) => el('div', { class: 'wl-row' },
+                poster(w.ImageUrl),
+                el('div', { class: 'wl-main' },
+                    el('div', { class: 'wl-title' }, w.Title, w.Year ? ` (${w.Year})` : ''),
+                    el('div', { class: 'wl-meta' }, `${w.Type} · gewünscht von ${w.UserName} · ${new Date(w.Created).toLocaleDateString('de-CH')}`)),
+                isAdmin ? el('button', {
+                    class: 'wl-btn', type: 'button', title: 'Erledigt / entfernen',
+                    onclick: async () => { await api('Wishes/' + w.Id, 'DELETE'); loadWishes(); },
+                }, '✓ Erledigt') : null))
+                : [el('div', { class: 'wl-meta' }, 'Noch keine Wünsche.')]));
+        }
+
+        async function send(s, btn) {
+            btn.disabled = true;
+            try {
+                const r = await api('Wishes', 'POST', s);
+                toast(r.message, r.ok);
+                btn.textContent = r.ok ? '✓ Gewünscht' : 'Schon gewünscht';
+                loadWishes();
+            } catch (e) {
+                btn.disabled = false;
+                toast('Fehler beim Senden: ' + e.message, false);
+            }
+        }
+
+        let timer = null, seq = 0;
+        async function search() {
+            const q = input.value.trim();
+            const my = ++seq;
+            if (q.length < 3) { results.replaceChildren(); status.textContent = ''; return; }
+            status.textContent = 'Suche…';
+            try {
+                const list = await api('Search?q=' + encodeURIComponent(q));
+                if (my !== seq) return;   // veraltete Antwort ignorieren
+                status.textContent = list.length ? '' : 'Nichts gefunden.';
+                results.replaceChildren(...list.map((s) => {
+                    const btn = el('button', { class: 'wl-btn primary', type: 'button', onclick: () => send(s, btn) }, 'Wünschen');
+                    return el('div', { class: 'wl-row' },
+                        poster(s.ImageUrl),
+                        el('div', { class: 'wl-main' },
+                            el('div', { class: 'wl-title' }, s.Title, s.Year ? ` (${s.Year})` : ''),
+                            el('div', { class: 'wl-meta' }, s.Type),
+                            s.Overview ? el('div', { class: 'wl-desc' }, s.Overview) : null),
+                        btn);
+                }));
+            } catch (e) {
+                if (my === seq) status.textContent = 'Fehler: ' + e.message;
+            }
+        }
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 400); });
+        loadWishes().catch(() => {});
+    }
+
+    /* ---------- Kachel unter "My Media" ---------- */
+
+    function addTile() {
+        const page = document.querySelector('.homePage:not(.hide)') || document.querySelector('#indexPage:not(.hide)');
+        if (!page) return;
+        // Erste Bibliotheks-Kachel finden und kopieren → sieht automatisch gleich aus
+        const first = page.querySelector('.itemsContainer .card[data-type="CollectionFolder"], .itemsContainer .card[data-type="UserView"]');
+        if (!first || first.parentElement.querySelector('.wl-tile')) return;
+
+        const tile = first.cloneNode(true);
+        for (const n of [tile, ...tile.querySelectorAll('*')]) {
+            for (const a of [...n.attributes]) {
+                if (a.name.startsWith('data-') || a.name === 'href') n.removeAttribute(a.name);
+            }
+        }
+        tile.classList.add('wl-tile');
+        tile.querySelectorAll('.cardOverlayContainer, .cardIndicators').forEach((n) => n.remove());
+
+        const img = tile.querySelector('.cardImageContainer');
+        if (img) {
+            img.classList.remove('lazy');
+            img.removeAttribute('style');
+            img.classList.add('wl-tile-img');
+            img.replaceChildren(el('span', { class: 'wl-tile-text' }, 'Wunschliste'));
+        }
+        const text = tile.querySelector('.cardText bdi') || tile.querySelector('.cardText');
+        if (text) text.textContent = 'Wunschliste';
+
+        // capture=true: vor Jellyfins eigenem Klick-Handler abfangen
+        tile.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openDialog(); }, true);
+        tile.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); openDialog(); } }, true);
+        first.parentElement.append(tile);
+    }
+
+    /* ---------- Styles ---------- */
+
+    document.head.append(el('style', {}, `
+.wl-tile-img{background:linear-gradient(135deg,#00a4dc,#aa5cc3)!important;display:flex!important;align-items:center;justify-content:center}
+.wl-tile-text{color:#fff;font-size:2.4em;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+.wl-overlay{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;justify-content:center;align-items:flex-start;padding:6vh 1em;overflow:auto}
+.wl-dialog{background:#1c1c1e;color:#eee;border-radius:10px;width:min(720px,100%);padding:1.2em 1.4em;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.wl-head{display:flex;justify-content:space-between;align-items:center;font-size:1.4em;font-weight:600;margin-bottom:.8em}
+.wl-close{background:none;border:0;color:#aaa;font-size:1.2em;cursor:pointer}
+.wl-input{width:100%;box-sizing:border-box;padding:.8em 1em;font-size:1.1em;border-radius:6px;border:1px solid #444;background:#2a2a2d;color:#fff}
+.wl-status{opacity:.7;margin:.5em 0;min-height:1.2em}
+.wl-sub{margin:1.2em 0 .4em;padding-top:1em;border-top:1px solid #333;font-weight:600;opacity:.85}
+.wl-row{display:flex;gap:.8em;align-items:center;padding:.5em 0;border-bottom:1px solid #2c2c2e}
+.wl-poster{width:46px;height:69px;object-fit:cover;border-radius:4px;background:#333;flex:none}
+.wl-main{flex:1;min-width:0}
+.wl-title{font-weight:600}
+.wl-meta{opacity:.65;font-size:.85em}
+.wl-desc{opacity:.75;font-size:.82em;margin-top:.2em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wl-btn{background:#333;color:#eee;border:0;border-radius:5px;padding:.5em .9em;cursor:pointer;flex:none}
+.wl-btn.primary{background:#00a4dc;color:#fff}
+.wl-btn:disabled{opacity:.6;cursor:default}
+.wl-btn:focus,.wl-input:focus{outline:2px solid #00a4dc}
+.wl-toast{position:fixed;bottom:2em;left:50%;transform:translateX(-50%);z-index:100000;background:#444;color:#fff;padding:.8em 1.4em;border-radius:6px;font-size:1.05em;box-shadow:0 4px 20px rgba(0,0,0,.5)}
+.wl-toast.ok{background:#2e7d32}
+`));
+
+    /* ---------- Bei jeder Änderung im DOM prüfen, ob die Kachel fehlt ---------- */
+
+    let t = null;
+    new MutationObserver(() => {
+        clearTimeout(t);
+        t = setTimeout(() => { if (client()) addTile(); }, 300);
+    }).observe(document.body, { childList: true, subtree: true });
+})();

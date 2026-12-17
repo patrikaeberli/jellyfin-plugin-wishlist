@@ -1,0 +1,12 @@
+[
+  {
+    "guid": "2c9df1b6-0789-41b4-8a7f-293af9129f1f",
+    "name": "Wunschliste",
+    "description": "Fügt unter „My Media“ eine Kachel „Wunschliste“ hinzu. Filme und Serien suchen (Vorschläge aus den Metadaten-Datenbanken von Jellyfin) und wünschen. Admins sehen alle Wünsche.",
+    "overview": "Filme und Serien wünschen",
+    "owner": "patrikaeberli",
+    "category": "General",
+    "imageUrl": "",
+    "versions": []
+  }
+]

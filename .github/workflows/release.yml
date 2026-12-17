@@ -1,0 +1,76 @@
+# Baut das Plugin bei jedem Tag "v*" (z.B. v1.0.0), hängt das Zip an ein GitHub-Release
+# und trägt die neue Version in manifest.json ein. Jellyfin liest manifest.json.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+env:
+  TARGET_ABI: "12.4.0.0"
+  PROJECT: src/Jellyfin.Plugin.Wishlist/Jellyfin.Plugin.Wishlist.csproj
+  DLL: Jellyfin.Plugin.Wishlist.dll
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version aus Tag ableiten
+        id: v
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"                      # v1.2.0 -> 1.2.0
+          IFS=. read -r a b c d <<< "$TAG"
+          VERSION="${a:-0}.${b:-0}.${c:-0}.${d:-0}"       # -> 1.2.0.0
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "zip=wishlist_${VERSION}.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Bauen
+        run: dotnet publish "$PROJECT" -c Release -o out -p:Version=${{ steps.v.outputs.version }}
+
+      - name: Zip + Prüfsumme
+        id: pkg
+        run: |
+          cd out
+          zip -j "../${{ steps.v.outputs.zip }}" "$DLL"
+          cd ..
+          echo "md5=$(md5sum '${{ steps.v.outputs.zip }}' | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: GitHub-Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.v.outputs.zip }}
+          generate_release_notes: true
+
+      - name: manifest.json aktualisieren
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          ZIP: ${{ steps.v.outputs.zip }}
+          MD5: ${{ steps.pkg.outputs.md5 }}
+        run: |
+          git checkout main
+          git pull --ff-only
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${ZIP}"
+          CHANGELOG="$(git tag -l --format='%(contents:subject)' "$GITHUB_REF_NAME")"
+          [ -z "$CHANGELOG" ] && CHANGELOG="Version ${VERSION}"
+          NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          jq --arg v "$VERSION" --arg abi "$TARGET_ABI" --arg url "$URL" \
+             --arg md5 "$MD5" --arg ts "$NOW" --arg cl "$CHANGELOG" '
+            .[0].versions = ([{version:$v, changelog:$cl, targetAbi:$abi, sourceUrl:$url, checksum:$md5, timestamp:$ts}]
+                             + (.[0].versions | map(select(.version != $v))))
+          ' manifest.json > manifest.tmp && mv manifest.tmp manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "manifest: ${VERSION}"
+          git push origin main

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Jellyfin 12 läuft auf .NET 10 -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Jellyfin.Plugin.Wishlist</RootNamespace>
+    <AssemblyName>Jellyfin.Plugin.Wishlist</AssemblyName>
+    <!-- Wird beim Release von der GitHub Action aus dem Tag gesetzt (v1.2.0 → 1.2.0.0) -->
+    <Version>1.0.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Jellyfin-Schnittstellen für 12.4. ExcludeAssets=runtime: die DLLs liefert der Server selbst -->
+    <PackageReference Include="Jellyfin.Controller" Version="12.4.*" ExcludeAssets="runtime" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- JavaScript wird in die DLL eingebettet -->
+    <EmbeddedResource Include="Web\wishlist.js" LogicalName="Jellyfin.Plugin.Wishlist.Web.wishlist.js" />
+  </ItemGroup>
+
+</Project>
