@@ -7,6 +7,15 @@
     "owner": "patrikaeberli",
     "category": "General",
     "imageUrl": "",
-    "versions": []
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Fix Map method and class brace",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.0.0/wishlist_1.0.0.0.zip",
+        "checksum": "4f3da8b997ec43551e4584eb9caf1515",
+        "timestamp": "2026-12-17T18:23:16Z"
+      }
+    ]
   }
 ]
