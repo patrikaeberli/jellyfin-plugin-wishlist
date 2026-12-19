@@ -15,6 +15,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton<WishStore>();
         services.AddSingleton<LibraryLookup>();
+        services.AddSingleton<TmdbCollections>();
         // Ein Objekt für beides: Hintergrunddienst (Auto-Erfüllen) und vom Controller nutzbar (✓ Erfüllt)
         services.AddSingleton<WishFulfiller>();
         services.AddHostedService(sp => sp.GetRequiredService<WishFulfiller>());

@@ -18,28 +18,48 @@ public class LibraryLookup
 
     public static bool TypeMatches(BaseItem i, string type) => type == "Serie" ? i is Series : i is Movie;
 
+    /// <summary>
+    /// Mit TMDB-ID zählt NUR die ID (sonst würde z.B. „I, Robot?“ als „I, Robot“ erkannt).
+    /// Ohne ID: exakt gleicher Titel UND gleiches Jahr.
+    /// </summary>
     public BaseItem? Find(string? tmdbId, string type, string title, int? year)
     {
         if (!string.IsNullOrEmpty(tmdbId))
         {
-            var byId = _library.GetItemList(new InternalItemsQuery
+            return _library.GetItemList(new InternalItemsQuery
             {
                 Recursive = true,
                 HasAnyProviderId = new Dictionary<string, string> { ["Tmdb"] = tmdbId },
-            }).FirstOrDefault(i => TypeMatches(i, type));
-            if (byId != null)
-            {
-                return byId;
-            }
+            }).FirstOrDefault(i => TypeMatches(i, type)
+                && i.ProviderIds != null && i.ProviderIds.TryGetValue("Tmdb", out var id) && id == tmdbId);
         }
 
-        if (string.IsNullOrWhiteSpace(title))
+        if (string.IsNullOrWhiteSpace(title) || year == null)
         {
             return null;
         }
 
         return _library.GetItemList(new InternalItemsQuery { Recursive = true, Name = title })
-            .FirstOrDefault(i => TypeMatches(i, type) && (year == null || i.ProductionYear == null || i.ProductionYear == year));
+            .FirstOrDefault(i => TypeMatches(i, type)
+                && string.Equals(i.Name?.Trim(), title.Trim(), StringComparison.OrdinalIgnoreCase)
+                && i.ProductionYear == year);
+    }
+
+    /// <summary>Passt ein Bibliotheks-Titel zu einem Wunsch? Gleiche Regeln wie <see cref="Find"/>.</summary>
+    public static bool Matches(Wish w, BaseItem item)
+    {
+        if (!TypeMatches(item, w.Type))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(w.TmdbId))
+        {
+            return item.ProviderIds != null && item.ProviderIds.TryGetValue("Tmdb", out var id) && id == w.TmdbId;
+        }
+
+        return w.Year != null && item.ProductionYear == w.Year
+            && string.Equals(item.Name?.Trim(), w.Title.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -94,12 +114,7 @@ public class WishFulfiller : IHostedService, IDisposable
                 return;
             }
 
-            var tmdb = item.ProviderIds != null && item.ProviderIds.TryGetValue("Tmdb", out var t) ? t : null;
-            var type = item is Series ? "Serie" : "Film";
-            var match = _store.GetAll().FirstOrDefault(w => w.IsOpen && w.Type == type &&
-                ((!string.IsNullOrEmpty(tmdb) && w.TmdbId == tmdb)
-                 || (string.Equals(w.Title, item.Name, StringComparison.OrdinalIgnoreCase) && (w.Year == null || w.Year == item.ProductionYear))));
-            if (match != null)
+            foreach (var match in _store.GetAll().Where(w => w.IsOpen && LibraryLookup.Matches(w, item)).ToList())
             {
                 Complete(match.Id, item.Id.ToString("N"));
             }

@@ -24,14 +24,16 @@ public class WishController : ControllerBase
     private readonly WishStore _store;
     private readonly LibraryLookup _lookup;
     private readonly WishFulfiller _fulfiller;
+    private readonly TmdbCollections _collections;
 
-    public WishController(IProviderManager providers, ILibraryManager library, WishStore store, LibraryLookup lookup, WishFulfiller fulfiller)
+    public WishController(IProviderManager providers, ILibraryManager library, WishStore store, LibraryLookup lookup, WishFulfiller fulfiller, TmdbCollections collections)
     {
         _providers = providers;
         _library = library;
         _store = store;
         _lookup = lookup;
         _fulfiller = fulfiller;
+        _collections = collections;
     }
 
     // ---- Script für das Web-UI (ohne Login, wird beim Laden der Seite geholt) ----
@@ -81,18 +83,33 @@ public class WishController : ControllerBase
         var seriesTask = _providers.GetRemoteSearchResults<Series, SeriesInfo>(
             new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { Name = q, MetadataLanguage = "de", MetadataCountryCode = "CH" } }, ct);
 
+        // Filmreihen nur, wenn wir ihre Teile auch laden können
+        var boxSetTask = _collections.Available
+            ? _providers.GetRemoteSearchResults<BoxSet, BoxSetInfo>(
+                new RemoteSearchQuery<BoxSetInfo> { SearchInfo = new BoxSetInfo { Name = q, MetadataLanguage = "de", MetadataCountryCode = "CH" } }, ct)
+            : Task.FromResult<IEnumerable<RemoteSearchResult>>(Array.Empty<RemoteSearchResult>());
+
         IEnumerable<RemoteSearchResult> movies = Array.Empty<RemoteSearchResult>();
         IEnumerable<RemoteSearchResult> series = Array.Empty<RemoteSearchResult>();
+        IEnumerable<RemoteSearchResult> boxSets = Array.Empty<RemoteSearchResult>();
         try { movies = await movieTask.ConfigureAwait(false); } catch { /* Provider offline → einfach leer */ }
         try { series = await seriesTask.ConfigureAwait(false); } catch { }
+        try { boxSets = await boxSetTask.ConfigureAwait(false); } catch { }
 
-        var result = movies.Take(8).Select(r => Map(r, "Film"))
+        // Filmreihen zuoberst – wer "John Wick" tippt, will meist die ganze Reihe
+        var result = boxSets.Take(3).Select(r => Map(r, "Filmreihe")).Where(r => r.TmdbId != null)
+            .Concat(movies.Take(8).Select(r => Map(r, "Film")))
             .Concat(series.Take(8).Select(r => Map(r, "Serie")))
             .GroupBy(r => (r.Title.ToLowerInvariant(), r.Year, r.Type))   // Duplikate verschiedener Provider
             .Select(g => g.First())
             .Select(s =>
             {
                 // Schon auf dem Server? → im UI "Schon vorhanden" statt "Wünschen"
+                if (s.Type == "Filmreihe")
+                {
+                    return s;
+                }
+
                 var item = _lookup.Find(s.TmdbId, s.Type, s.Title, s.Year);
                 return item == null ? s : s with { InLibrary = true, LibraryItemId = item.Id.ToString("N") };
             })
@@ -100,6 +117,89 @@ public class WishController : ControllerBase
 
         return Ok(result);
     }
+
+    // ---- Filmreihe: alle erschienenen Filme mit Status (vorhanden / gewünscht) ----
+    [HttpGet("Collection/{tmdbId}")]
+    [Authorize]
+    public async Task<IActionResult> Collection(string tmdbId, CancellationToken ct)
+    {
+        var info = await _collections.GetAsync(tmdbId, ct).ConfigureAwait(false);
+        if (info == null)
+        {
+            return NotFound(new { message = "Filmreihe konnte nicht geladen werden." });
+        }
+
+        var me = UserId;
+        var open = _store.GetAll().Where(w => w.IsOpen && w.Type == "Film").ToList();
+        return Ok(new
+        {
+            info.TmdbId,
+            info.Name,
+            Parts = info.Parts.Select(p =>
+            {
+                var item = _lookup.Find(p.TmdbId, "Film", p.Title, p.Year);
+                var wish = open.FirstOrDefault(w => w.TmdbId == p.TmdbId);
+                return new
+                {
+                    p.TmdbId,
+                    p.Title,
+                    p.Year,
+                    p.ImageUrl,
+                    InLibrary = item != null,
+                    LibraryItemId = item?.Id.ToString("N"),
+                    Wished = wish != null,
+                    WishedByMe = wish?.Requesters.Any(r => r.UserId == me) ?? false,
+                };
+            }),
+        });
+    }
+
+    // ---- Filmreihe: alle fehlenden Filme als Einzelwünsche speichern ----
+    [HttpPost("Collection/{tmdbId}/Wish")]
+    [Authorize]
+    public async Task<IActionResult> WishCollection(string tmdbId, CancellationToken ct)
+    {
+        var info = await _collections.GetAsync(tmdbId, ct).ConfigureAwait(false);
+        if (info == null)
+        {
+            return NotFound(new { message = "Filmreihe konnte nicht geladen werden." });
+        }
+
+        var who = new Requester { UserId = UserId, UserName = User.FindFirstValue(ClaimTypes.Name) ?? "?" };
+        int added = 0, already = 0, present = 0;
+        foreach (var p in info.Parts)
+        {
+            if (_lookup.Find(p.TmdbId, "Film", p.Title, p.Year) != null)
+            {
+                present++;
+                continue;
+            }
+
+            var wish = new Wish { Title = p.Title, Year = p.Year, Type = "Film", TmdbId = p.TmdbId, ImageUrl = p.ImageUrl };
+            var r = _store.Add(wish, new Requester { UserId = who.UserId, UserName = who.UserName }, out _);
+            if (r == AddResult.AlreadyMine)
+            {
+                already++;
+            }
+            else
+            {
+                added++;
+            }
+        }
+
+        string Films(int n) => n == 1 ? "1 Film" : $"{n} Filme";
+        var message = added > 0
+            ? $"Du wünschst {Films(added)} aus „{info.Name}“."
+            : already > 0
+                ? $"Du hast alle fehlenden Filme aus „{info.Name}“ bereits gewünscht."
+                : $"Alle Filme aus „{info.Name}“ sind schon da.";
+        return Ok(new { ok = added > 0, message, added, already, present });
+    }
+
+    // ---- Admin: Woher kommen die Filmreihen? (für die Einstellungsseite) ----
+    [HttpGet("CollectionStatus")]
+    [Authorize(Policy = "RequiresElevation")]
+    public IActionResult CollectionStatus() => Ok(new { source = _collections.Source });
 
     // ---- Speicherplatz aller Laufwerke, auf denen Bibliotheken liegen ----
     [HttpGet("Storage")]
@@ -220,6 +320,11 @@ public class WishController : ControllerBase
     [Authorize]
     public IActionResult AddWish([FromBody] WishRequest req)
     {
+        if (req.Type == "Filmreihe")
+        {
+            return BadRequest(new { message = "Filmreihen bitte über „Filme ansehen“ wünschen." });
+        }
+
         if (string.IsNullOrWhiteSpace(req.Title))
         {
             return BadRequest(new { message = "Titel fehlt." });
@@ -280,6 +385,10 @@ public class WishController : ControllerBase
     {
         string? tmdb = null;
         r.ProviderIds?.TryGetValue("Tmdb", out tmdb);
+        if (string.IsNullOrEmpty(tmdb) && type == "Filmreihe")
+        {
+            r.ProviderIds?.TryGetValue("TmdbCollection", out tmdb);   // je nach Jellyfin-Version
+        }
         return new Suggestion(r.Name ?? "", r.ProductionYear, type, tmdb, r.ImageUrl, r.Overview);
     }
 }

@@ -22,6 +22,7 @@
     <!-- JavaScript wird in die DLL eingebettet -->
     <EmbeddedResource Include="Web\wishlist.js" LogicalName="Jellyfin.Plugin.Wishlist.Web.wishlist.js" />
     <EmbeddedResource Include="Web\tile.png" LogicalName="Jellyfin.Plugin.Wishlist.Web.tile.png" />
+    <EmbeddedResource Include="Configuration\configPage.html" LogicalName="Jellyfin.Plugin.Wishlist.Configuration.configPage.html" />
   </ItemGroup>
 
 </Project>

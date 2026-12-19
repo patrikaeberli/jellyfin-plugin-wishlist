@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <title>Wunschliste</title>
+</head>
+<body>
+<div id="WishlistConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">Wunschliste</h2>
+
+            <h3>Filmreihen</h3>
+            <p id="WishlistCollectionStatus" class="fieldDescription">Prüfe…</p>
+
+            <form id="WishlistConfigForm">
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="TmdbApiKey">Eigener TMDB-API-Key (optional)</label>
+                    <input id="TmdbApiKey" name="TmdbApiKey" type="text" is="emby-input" autocomplete="off" />
+                    <div class="fieldDescription">
+                        Normalerweise leer lassen – Filmreihen werden über Jellyfins eingebaute TMDB-Anbindung geladen.
+                        Nur nötig, wenn oben „nicht verfügbar“ steht. Kostenloser v3-Key unter
+                        <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org → Einstellungen → API</a>.
+                    </div>
+                </div>
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                        <span>Speichern</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '2c9df1b6-0789-41b4-8a7f-293af9129f1f';
+            var page = document.querySelector('#WishlistConfigPage');
+            var texts = {
+                jellyfin: '✓ Aktiv – über Jellyfins eingebaute TMDB-Anbindung, kein Key nötig.',
+                key: '✓ Aktiv – über den eigenen TMDB-Key unten.',
+                none: '✗ Nicht verfügbar – Jellyfins TMDB-Anbindung nicht nutzbar. Trage unten einen eigenen TMDB-Key ein, damit Filmreihen in den Vorschlägen erscheinen.'
+            };
+
+            function loading(on) {
+                if (window.Dashboard) { on ? Dashboard.showLoadingMsg() : Dashboard.hideLoadingMsg(); }
+            }
+
+            function loadStatus() {
+                var el = page.querySelector('#WishlistCollectionStatus');
+                ApiClient.fetch({ url: ApiClient.getUrl('Wishlist/CollectionStatus'), type: 'GET', dataType: 'json' })
+                    .then(function (r) { el.textContent = texts[r.source] || r.source; })
+                    .catch(function () { el.textContent = 'Status unbekannt.'; });
+            }
+
+            page.addEventListener('pageshow', function () {
+                loading(true);
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    page.querySelector('#TmdbApiKey').value = config.TmdbApiKey || '';
+                    loading(false);
+                });
+                loadStatus();
+            });
+
+            page.querySelector('#WishlistConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                loading(true);
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    config.TmdbApiKey = page.querySelector('#TmdbApiKey').value.trim() || null;
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                        loading(false);
+                        if (window.Dashboard && Dashboard.processPluginConfigurationUpdateResult) Dashboard.processPluginConfigurationUpdateResult(result);
+                        loadStatus();
+                    });
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

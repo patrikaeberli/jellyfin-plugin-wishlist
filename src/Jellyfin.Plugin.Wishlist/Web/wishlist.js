@@ -183,7 +183,8 @@
                 status.textContent = list.length ? '' : 'Nichts gefunden.';
                 results.replaceChildren(...list.map((s) => {
                     const btn = el('button', { class: 'wl-btn primary', type: 'button' }, 'Wünschen');
-                    if (s.InLibrary) markExisting(btn, s.LibraryItemId);
+                    if (s.Type === 'Filmreihe') { btn.textContent = 'Filme ansehen'; btn.className = 'wl-btn series'; btn.onclick = () => openCollection(s); }
+                    else if (s.InLibrary) markExisting(btn, s.LibraryItemId);
                     else btn.onclick = () => send(s, btn);
                     return el('div', { class: 'wl-row' },
                         poster(s.ImageUrl),
@@ -197,6 +198,48 @@
                 if (my === seq) status.textContent = 'Fehler: ' + e.message;
             }
         }
+        // ---- Filmreihe: Teile anzeigen, fehlende auf einmal wünschen ----
+        async function openCollection(s) {
+            seq++;   // laufende Suche verwerfen
+            status.textContent = 'Lade Filmreihe…';
+            let c;
+            try { c = await api('Collection/' + encodeURIComponent(s.TmdbId)); } catch (e) {
+                status.textContent = 'Filmreihe konnte nicht geladen werden.';
+                return;
+            }
+            status.textContent = '';
+            const missing = c.Parts.filter((p) => !p.InLibrary && !p.WishedByMe);
+            const back = el('button', { class: 'wl-btn', type: 'button', onclick: () => search() }, '← Zurück');
+            const wishAll = el('button', { class: 'wl-btn primary', type: 'button' },
+                missing.length ? (missing.length === 1 ? '1 fehlenden Film wünschen' : `${missing.length} fehlende Filme wünschen`) : 'Nichts mehr zu wünschen');
+            wishAll.disabled = !missing.length;
+            wishAll.onclick = async () => {
+                wishAll.disabled = true;
+                try {
+                    const r = await api('Collection/' + encodeURIComponent(s.TmdbId) + '/Wish', 'POST');
+                    toast(r.message, r.ok);
+                    loadWishes();
+                    openCollection(s);   // Status neu anzeigen
+                } catch (e) { wishAll.disabled = false; toast('Fehler beim Senden: ' + e.message, false); }
+            };
+
+            results.replaceChildren(
+                el('div', { class: 'wl-coll-head' },
+                    el('div', {},
+                        el('div', { class: 'wl-title' }, c.Name),
+                        el('div', { class: 'wl-meta' }, `${c.Parts.length} Filme · ${c.Parts.filter((p) => p.InLibrary).length} vorhanden`)),
+                    el('div', { class: 'wl-actions' }, back, wishAll)),
+                ...c.Parts.map((p) => el('div', { class: 'wl-row' },
+                    poster(p.ImageUrl),
+                    el('div', { class: 'wl-main' },
+                        el('div', { class: 'wl-title' }, p.Title, p.Year ? ` (${p.Year})` : ''),
+                        el('div', { class: 'wl-meta' }, 'Film')),
+                    p.InLibrary
+                        ? el('button', { class: 'wl-btn exists', type: 'button', onclick: () => openItem(p.LibraryItemId) }, '✓ Schon vorhanden')
+                        : el('span', { class: 'wl-badge' + (p.WishedByMe ? ' mine' : '') }, p.WishedByMe ? '✓ Von dir gewünscht' : p.Wished ? 'Gewünscht' : 'Fehlt'))));
+            setTimeout(() => (missing.length ? wishAll : back).focus(), 50);
+        }
+
         input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 400); });
         loadWishes().catch(() => {});
         loadStorage().catch(() => {});
@@ -265,16 +308,21 @@
             return true;
         });
         if (!links.length) return;
-        const last = links[links.length - 1];
-        const scope = last.closest(area.container);
+        const lastLink = links[links.length - 1];
+        const scope = lastLink.closest(area.container);
         if (scope.querySelector('.wl-nav')) return;
+
+        // Ganzen Menüeintrag nehmen (z.B. <li> um den Link), damit die Wunschliste eine eigene Zeile bekommt
+        let last = lastLink;
+        while (last.parentElement && last.parentElement !== scope && last.parentElement.children.length === 1) last = last.parentElement;
 
         const link = last.cloneNode(true);
         for (const n of [link, ...link.querySelectorAll('*')]) {
             for (const a of [...n.attributes]) if (a.name.startsWith('data-') || a.name === 'aria-current') n.removeAttribute(a.name);
             n.classList && [...n.classList].filter((c) => /active|selected/i.test(c)).forEach((c) => n.classList.remove(c));
         }
-        link.setAttribute('href', '#');
+        const anchor = link.matches('a') ? link : link.querySelector('a');
+        if (anchor) anchor.setAttribute('href', '#');
         link.classList.add('wl-nav', 'wl-nav-' + area.key);
 
         // Icon ersetzen (SVG oder Material-Icon), Grösse/Klassen vom Original übernehmen
@@ -379,6 +427,10 @@
 .wl-btn.danger:hover{background:#c62828;color:#fff}
 .wl-row.done .wl-title{opacity:.85}
 .wl-notify .wl-row{cursor:default}
+.wl-btn.series{background:#aa5cc3;color:#fff}
+.wl-coll-head{display:flex;justify-content:space-between;align-items:center;gap:1em;padding:.4em 0 .8em;border-bottom:1px solid #333;flex-wrap:wrap}
+.wl-badge{font-size:.85em;padding:.35em .7em;border-radius:5px;background:#2f2f33;opacity:.85;flex:none}
+.wl-badge.mine{background:#1f3b4d;color:#7fd0f5}
 .wl-btn.exists{background:#2e7d32;color:#fff}
 .wl-count{margin-left:.5em;background:#aa5cc3;color:#fff;border-radius:10px;padding:0 .5em;font-size:.9em}
 .wl-btn:disabled{opacity:.6;cursor:default}
