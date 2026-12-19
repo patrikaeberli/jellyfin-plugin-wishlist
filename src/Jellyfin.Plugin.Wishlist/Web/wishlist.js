@@ -236,6 +236,48 @@
         first.parentElement.append(tile);
     }
 
+    /* ---------- Link „Wunschliste“ in der oberen Navigationsleiste ---------- */
+
+    // Linien-Icon wie das Plugin-Logo (Klemmbrett + Herz), Farbe = Textfarbe der Leiste
+    const NAV_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        + '<path d="M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h4"/><path d="M15 4h2a2 2 0 0 1 2 2v4"/>'
+        + '<rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M8.5 10h6M8.5 14h3"/>'
+        + '<path d="M17 21c-2.6-1.7-3.6-3.1-3.6-4.4 0-1.1.8-1.9 1.8-1.9.8 0 1.4.5 1.8 1.1.4-.6 1-1.1 1.8-1.1 1 0 1.8.8 1.8 1.9 0 1.3-1 2.7-3.6 4.4z"/></svg>';
+
+    function addNavLink() {
+        if (document.querySelector('.wl-nav')) return;
+        // Vorhandene Links der Leiste: Favorites, Filme, Serien …
+        const links = [...document.querySelectorAll('a[href*="#/favorites"], a[href*="#/movies"], a[href*="#/tv"], a[href*="#/list"], a[href*="#/music"]')]
+            .filter((a) => a.closest('header, .skinHeader, .headerTop, [class*="AppBar"], nav') && a.offsetParent !== null);
+        if (!links.length) return;
+        const last = links[links.length - 1];
+
+        const link = last.cloneNode(true);
+        for (const n of [link, ...link.querySelectorAll('*')]) {
+            for (const a of [...n.attributes]) if (a.name.startsWith('data-') || a.name === 'aria-current') n.removeAttribute(a.name);
+            n.classList && [...n.classList].filter((c) => /active|selected/i.test(c)).forEach((c) => n.classList.remove(c));
+        }
+        link.setAttribute('href', '#');
+        link.classList.add('wl-nav');
+
+        // Icon ersetzen (SVG oder Material-Icon), Grösse/Klassen vom Original übernehmen
+        const icon = link.querySelector('svg') || link.querySelector('.material-icons');
+        if (icon) {
+            const tmp = document.createElement('span');
+            tmp.innerHTML = NAV_ICON;
+            const svg = tmp.firstChild;
+            if (icon.getAttribute('class')) svg.setAttribute('class', icon.getAttribute('class'));
+            icon.replaceWith(svg);
+        }
+        // Beschriftung ersetzen: das letzte Element mit Text
+        const texts = [...link.querySelectorAll('*')].filter((n) => n.children.length === 0 && n.textContent.trim() && n.tagName !== 'svg');
+        if (texts.length) texts[texts.length - 1].textContent = 'Wunschliste';
+        else link.append(' Wunschliste');
+
+        link.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openDialog(); }, true);
+        last.after(link);
+    }
+
     /* ---------- Meldung „Dein Wunsch ist da“ beim Öffnen von Jellyfin ---------- */
 
     let notifiedFor = null;   // pro eingeloggtem User nur einmal pro Seitenaufruf prüfen
@@ -318,6 +360,6 @@
     let t = null;
     new MutationObserver(() => {
         clearTimeout(t);
-        t = setTimeout(() => { if (client()) { addTile(); checkNotifications(); } }, 300);
+        t = setTimeout(() => { if (client()) { addTile(); addNavLink(); checkNotifications(); } }, 300);
     }).observe(document.body, { childList: true, subtree: true });
 })();
