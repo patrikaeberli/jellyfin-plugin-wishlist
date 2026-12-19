@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "Wunschliste in navbar",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.1.0/wishlist_1.1.0.0.zip",
+        "checksum": "3f92d6da957c59039238b77cc530b73d",
+        "timestamp": "2026-12-19T21:08:26Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "manifest: 1.0.0.0",
         "targetAbi": "12.4.0.0",
