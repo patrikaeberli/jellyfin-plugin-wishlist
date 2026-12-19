@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
     "versions": [
       {
+        "version": "1.1.1.0",
+        "changelog": "Wunschliste im Handy-Menü, Kachelbild, Navbar-Text",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.1.1/wishlist_1.1.1.0.zip",
+        "checksum": "e45477163e6946a11aaeff5d5b792491",
+        "timestamp": "2026-12-19T21:29:06Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "Wunschliste in navbar",
         "targetAbi": "12.4.0.0",
