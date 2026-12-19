@@ -337,6 +337,73 @@
         if (right > window.innerWidth - 220) navBtn.style.display = 'none';
     }
 
+    // ---- Seitenmenü: Jellyfin 12 zeigt die offiziellen Menülinks nicht an. Darum ein eigener Eintrag,
+    //      ausserhalb von React (document.body), der sich unter den letzten Menüpunkt legt, solange das Menü offen ist ----
+    let drawerBtn = null;
+
+    function openDrawerInfo() {
+        // Sichtbares Seitenmenü mit Bibliotheks-Links finden
+        for (const paper of document.querySelectorAll('[class*="Drawer-paper"], .mainDrawer')) {
+            const r = paper.getBoundingClientRect();
+            if (r.width < 50 || r.right <= 5 || r.left < -5 || getComputedStyle(paper).visibility === 'hidden') continue;
+            const links = [...paper.querySelectorAll(HEADER_LINKS)].filter((a) => a.getBoundingClientRect().height > 0);
+            if (!links.length) continue;
+            return { paper, r, last: links[links.length - 1] };
+        }
+        return null;
+    }
+
+    function updateDrawerBtn() {
+        const info = client() ? openDrawerInfo() : null;
+        // Zeigt Jellyfin den offiziellen Menülink doch an, keinen zweiten Eintrag machen
+        if (!info || info.paper.querySelector('a[href*="' + MENU_MARK + '"]')) {
+            if (drawerBtn) drawerBtn.style.display = 'none';
+            return;
+        }
+        if (!drawerBtn) {
+            drawerBtn = el('a', { href: '#', class: 'wl-drawer-btn', title: 'Wunschliste',
+                onclick: (e) => { e.preventDefault(); e.stopPropagation(); closeDrawer(); setTimeout(openDialog, 150); } });
+            drawerBtn.innerHTML = NAV_ICON;
+            drawerBtn.append(el('span', {}, 'Wunschliste'));
+            document.body.append(drawerBtn);
+        }
+        // Zeile des letzten Menüpunkts (z.B. „Serien“) als Vorlage für Höhe, Einzug und Schrift
+        let row = info.last;
+        while (row.parentElement && row.parentElement !== info.paper && row.parentElement.children.length === 1) row = row.parentElement;
+        const rr = row.getBoundingClientRect();
+        const icon = info.last.querySelector('svg, .material-icons');
+        const ir = icon ? icon.getBoundingClientRect() : null;
+        const cs = getComputedStyle(info.last);
+        const label = [...info.last.querySelectorAll('*')].find((n) => n.children.length === 0 && n.textContent.trim() && !n.closest('svg, .material-icons'));
+        const ls = label ? getComputedStyle(label) : cs;
+
+        // Direkt unter dem letzten Menüpunkt, falls dort Platz ist – sonst ganz unten im Menü
+        let top = rr.bottom;
+        drawerBtn.style.pointerEvents = 'none';   // beim Nachschauen den eigenen Button ignorieren
+        const probe = document.elementFromPoint(info.r.left + info.r.width / 2, Math.min(rr.bottom + rr.height / 2, window.innerHeight - 1));
+        drawerBtn.style.pointerEvents = '';
+        // Frei = dort liegt nur leere Menüfläche (kein Text, kein weiterer Menüpunkt)
+        const free = !probe || probe === info.paper || (info.paper.contains(probe) && !probe.textContent.trim() && !probe.querySelector('a, button'));
+        if (!free || top + rr.height > info.r.bottom) top = info.r.bottom - rr.height;
+
+        Object.assign(drawerBtn.style, {
+            display: 'flex',
+            left: Math.round(info.r.left) + 'px',
+            width: Math.round(info.r.width) + 'px',
+            top: Math.round(top) + 'px',
+            height: Math.round(rr.height) + 'px',
+            paddingLeft: Math.round((ir ? ir.left : rr.left + 16) - info.r.left) + 'px',
+            gap: ir && label ? Math.max(8, Math.round(label.getBoundingClientRect().left - ir.right)) + 'px' : '1.5em',
+            color: ls.color || cs.color,
+            fontSize: ls.fontSize,
+            fontFamily: ls.fontFamily,
+            background: getComputedStyle(info.paper).backgroundColor,
+        });
+        if (ir) { const svg = drawerBtn.querySelector('svg'); svg.style.width = ir.width + 'px'; svg.style.height = ir.height + 'px'; }
+    }
+    // Menü fährt animiert auf/zu – Position laufend nachführen (billig: nur Messungen)
+    setInterval(updateDrawerBtn, 200);
+
     function closeDrawer() {
         const backdrop = document.querySelector('[class*="Backdrop-root"], .drawer-backdrop, .mainDrawerHandle');
         if (backdrop) backdrop.click();
@@ -434,6 +501,8 @@
 .wl-btn.danger:hover{background:#c62828;color:#fff}
 .wl-row.done .wl-title{opacity:.85}
 .wl-notify .wl-row{cursor:default}
+.wl-drawer-btn{position:fixed;z-index:1400;align-items:center;box-sizing:border-box;text-decoration:none;cursor:pointer}
+.wl-drawer-btn:hover,.wl-drawer-btn:focus{background-image:linear-gradient(rgba(255,255,255,.08),rgba(255,255,255,.08))}
 .wl-nav-fixed{position:fixed;z-index:1100;align-items:center;gap:.45em;padding:0 .5em;text-decoration:none;border-radius:4px;opacity:.9;white-space:nowrap}
 .wl-nav-fixed:hover{opacity:1;background:rgba(255,255,255,.08)}
 .wl-nav-fixed svg{width:1.4em;height:1.4em}
