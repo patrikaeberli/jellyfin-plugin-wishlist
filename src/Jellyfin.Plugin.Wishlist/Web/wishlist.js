@@ -288,75 +288,82 @@
         + '<rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M8.5 10h6M8.5 14h3"/>'
         + '<path d="M17 21c-2.6-1.7-3.6-3.1-3.6-4.4 0-1.1.8-1.9 1.8-1.9.8 0 1.4.5 1.8 1.1.4-.6 1-1.1 1.8-1.1 1 0 1.8.8 1.8 1.9 0 1.3-1 2.7-3.6 4.4z"/></svg>';
 
-    // Leiste oben (Desktop) und Seitenmenü (Handy) – in jedem Bereich einmal einfügen
-    const NAV_AREAS = [
-        { key: 'top', container: 'header, .skinHeader, .headerTop, [class*="AppBar"]' },
-        { key: 'drawer', container: '.mainDrawer, [class*="Drawer-paper"], [class*="MuiDrawer"], [role="presentation"], nav' },
-    ];
-    const LIB_LINKS = 'a[href*="#/favorites"], a[href*="#/movies"], a[href*="#/tv"], a[href*="#/list"], a[href*="#/music"]';
+    // WICHTIG: Leiste und Seitenmenü gehören in Jellyfin 12 zu React. Dort darf das Script nichts einfügen,
+    // sonst stürzt React beim Neuaufbau ab. Darum:
+    //  - Seitenmenü: offizieller Jellyfin-Menülink (der Server ergänzt ihn in config.json), Klick wird hier abgefangen
+    //  - Leiste oben: eigenes Element ausserhalb von React (document.body), genau neben den letzten Link positioniert
+    const MENU_MARK = 'wunschliste=1';
+    const HEADER_LINKS = 'a[href*="#/favorites"], a[href*="#/movies"], a[href*="#/tv"], a[href*="#/list"], a[href*="#/music"]';
+    let navBtn = null;
+
+    function headerLastLink() {
+        const links = [...document.querySelectorAll(HEADER_LINKS)].filter((a) => {
+            if (!a.closest('header, .skinHeader, .headerTop, [class*="AppBar"]')) return false;
+            if (a.closest('[class*="Drawer"], .mainDrawer, [role="presentation"]')) return false;
+            const r = a.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.top < 120;   // sichtbar und oben in der Leiste
+        });
+        return links[links.length - 1] || null;
+    }
 
     function addNavLink() {
-        for (const area of NAV_AREAS) addNavLinkIn(area);
-    }
-
-    function addNavLinkIn(area) {
-        const links = [...document.querySelectorAll(LIB_LINKS)].filter((a) => {
-            const box = a.closest(area.container);
-            // Seitenmenü-Links nicht als Leisten-Links zählen und umgekehrt
-            if (!box) return false;
-            if (area.key === 'top' && a.closest(NAV_AREAS[1].container.replace(', nav', ''))) return false;
-            return true;
+        const last = headerLastLink();
+        if (!navBtn) {
+            navBtn = el('a', { href: '#', class: 'wl-nav-fixed', title: 'Wunschliste',
+                onclick: (e) => { e.preventDefault(); e.stopPropagation(); openDialog(); } });
+            navBtn.innerHTML = NAV_ICON;
+            navBtn.append(el('span', {}, 'Wunschliste'));
+            document.body.append(navBtn);
+        }
+        // Keine Leisten-Links sichtbar (Handy, Player, Dialog) → ausblenden
+        if (!last || document.querySelector('.videoPlayerContainer:not(.hide), .wl-overlay')) {
+            navBtn.style.display = 'none';
+            return;
+        }
+        const r = last.getBoundingClientRect();
+        const cs = getComputedStyle(last);
+        Object.assign(navBtn.style, {
+            display: 'flex',
+            left: Math.round(r.right + 8) + 'px',
+            top: Math.round(r.top) + 'px',
+            height: Math.round(r.height) + 'px',
+            color: cs.color,
+            fontSize: cs.fontSize,
+            fontFamily: cs.fontFamily,
+            fontWeight: cs.fontWeight,
         });
-        if (!links.length) return;
-        const lastLink = links[links.length - 1];
-        const scope = lastLink.closest(area.container);
-        if (scope.querySelector('.wl-nav')) return;
-
-        // Ganzen Menüeintrag nehmen (z.B. <li> um den Link), damit die Wunschliste eine eigene Zeile bekommt
-        let last = lastLink;
-        while (last.parentElement && last.parentElement !== scope && last.parentElement.children.length === 1) last = last.parentElement;
-
-        const link = last.cloneNode(true);
-        for (const n of [link, ...link.querySelectorAll('*')]) {
-            for (const a of [...n.attributes]) if (a.name.startsWith('data-') || a.name === 'aria-current') n.removeAttribute(a.name);
-            n.classList && [...n.classList].filter((c) => /active|selected/i.test(c)).forEach((c) => n.classList.remove(c));
-        }
-        const anchor = link.matches('a') ? link : link.querySelector('a');
-        if (anchor) anchor.setAttribute('href', '#');
-        link.classList.add('wl-nav', 'wl-nav-' + area.key);
-
-        // Icon ersetzen (SVG oder Material-Icon), Grösse/Klassen vom Original übernehmen
-        const icon = link.querySelector('svg') || link.querySelector('.material-icons');
-        if (icon) {
-            const tmp = document.createElement('span');
-            tmp.innerHTML = NAV_ICON;
-            const svg = tmp.firstChild;
-            if (icon.getAttribute('class')) svg.setAttribute('class', icon.getAttribute('class'));
-            icon.replaceWith(svg);
-        }
-        // Beschriftung ersetzen: alle Textknoten durchgehen, ersten mit Inhalt → "Wunschliste", restliche leeren
-        const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
-        let replaced = false;
-        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-            if (n.parentElement && n.parentElement.closest('svg, .material-icons')) continue;
-            if (!n.nodeValue.trim()) continue;
-            if (!replaced) { n.nodeValue = 'Wunschliste'; replaced = true; } else n.nodeValue = '';
-        }
-        if (!replaced) link.append('Wunschliste');
-        link.setAttribute('title', 'Wunschliste');
-        link.removeAttribute('aria-label');
-
-        link.addEventListener('click', (e) => {
-            e.preventDefault(); e.stopPropagation();
-            // Seitenmenü auf dem Handy schliessen (Klick auf den abgedunkelten Hintergrund)
-            if (area.key === 'drawer') {
-                const backdrop = document.querySelector('[class*="Backdrop-root"], .mainDrawerHandle, .drawer-backdrop');
-                if (backdrop) backdrop.click();
-            }
-            openDialog();
-        }, true);
-        last.after(link);
+        // Würde der Link in die Icons rechts (Suche, Profil) hineinragen → ausblenden
+        const right = navBtn.getBoundingClientRect().right;
+        if (right > window.innerWidth - 220) navBtn.style.display = 'none';
     }
+
+    function closeDrawer() {
+        const backdrop = document.querySelector('[class*="Backdrop-root"], .drawer-backdrop, .mainDrawerHandle');
+        if (backdrop) backdrop.click();
+    }
+
+    // Klick auf den Menülink „Wunschliste“ im Seitenmenü abfangen (er hätte sonst einen neuen Tab geöffnet)
+    document.addEventListener('click', (e) => {
+        const a = e.target && e.target.closest ? e.target.closest('a[href*="' + MENU_MARK + '"]') : null;
+        if (!a || !client()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeDrawer();
+        setTimeout(openDialog, 150);
+    }, true);
+
+    // Falls die Seite doch mit ?wunschliste=1 geöffnet wurde (z.B. neuer Tab): Dialog öffnen, Adresse aufräumen
+    function handleMenuHash() {
+        if (!location.hash.includes(MENU_MARK) || !client()) return;
+        history.replaceState(null, '', location.pathname + location.search + '#/home');
+        setTimeout(openDialog, 300);
+    }
+    window.addEventListener('hashchange', handleMenuHash);
+    // Leiste kann sich beim Scrollen ein-/ausblenden → Position nachführen (max. 1× pro Frame)
+    let navRaf = 0;
+    const followNav = () => { if (navRaf) return; navRaf = requestAnimationFrame(() => { navRaf = 0; if (client()) addNavLink(); }); };
+    window.addEventListener('resize', followNav);
+    window.addEventListener('scroll', followNav, { passive: true, capture: true });
 
     /* ---------- Meldung „Dein Wunsch ist da“ beim Öffnen von Jellyfin ---------- */
 
@@ -427,6 +434,9 @@
 .wl-btn.danger:hover{background:#c62828;color:#fff}
 .wl-row.done .wl-title{opacity:.85}
 .wl-notify .wl-row{cursor:default}
+.wl-nav-fixed{position:fixed;z-index:1100;align-items:center;gap:.45em;padding:0 .5em;text-decoration:none;border-radius:4px;opacity:.9;white-space:nowrap}
+.wl-nav-fixed:hover{opacity:1;background:rgba(255,255,255,.08)}
+.wl-nav-fixed svg{width:1.4em;height:1.4em}
 .wl-btn.series{background:#aa5cc3;color:#fff}
 .wl-coll-head{display:flex;justify-content:space-between;align-items:center;gap:1em;padding:.4em 0 .8em;border-bottom:1px solid #333;flex-wrap:wrap}
 .wl-badge{font-size:.85em;padding:.35em .7em;border-radius:5px;background:#2f2f33;opacity:.85;flex:none}
@@ -444,6 +454,6 @@
     let t = null;
     new MutationObserver(() => {
         clearTimeout(t);
-        t = setTimeout(() => { if (client()) { addTile(); addNavLink(); checkNotifications(); } }, 300);
+        t = setTimeout(() => { if (client()) { addTile(); addNavLink(); handleMenuHash(); checkNotifications(); } }, 300);
     }).observe(document.body, { childList: true, subtree: true });
 })();
