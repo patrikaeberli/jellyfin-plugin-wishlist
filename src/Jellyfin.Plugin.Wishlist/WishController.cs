@@ -50,6 +50,21 @@ public class WishController : ControllerBase
         return File(stream, "application/javascript; charset=utf-8");
     }
 
+    // ---- Bild für die Kachel „Wunschliste“ (ohne Login) ----
+    [HttpGet("tile.png")]
+    [AllowAnonymous]
+    public IActionResult Tile()
+    {
+        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Jellyfin.Plugin.Wishlist.Web.tile.png");
+        if (stream == null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(stream, "image/png");
+    }
+
     // ---- Vorschläge: nutzt die Metadaten-Provider von Jellyfin (TMDB etc.), kein eigener API-Key nötig ----
     [HttpGet("Search")]
     [Authorize]

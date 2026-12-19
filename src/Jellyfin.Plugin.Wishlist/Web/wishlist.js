@@ -225,7 +225,8 @@
             img.classList.remove('lazy');
             img.removeAttribute('style');
             img.classList.add('wl-tile-img');
-            img.replaceChildren(el('span', { class: 'wl-tile-text' }, 'Wunschliste'));
+            img.style.backgroundImage = `url("${client().getUrl('Wishlist/tile.png')}")`;
+            img.replaceChildren();
         }
         const text = tile.querySelector('.cardText bdi') || tile.querySelector('.cardText');
         if (text) text.textContent = 'Wunschliste';
@@ -244,13 +245,29 @@
         + '<rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M8.5 10h6M8.5 14h3"/>'
         + '<path d="M17 21c-2.6-1.7-3.6-3.1-3.6-4.4 0-1.1.8-1.9 1.8-1.9.8 0 1.4.5 1.8 1.1.4-.6 1-1.1 1.8-1.1 1 0 1.8.8 1.8 1.9 0 1.3-1 2.7-3.6 4.4z"/></svg>';
 
+    // Leiste oben (Desktop) und Seitenmenü (Handy) – in jedem Bereich einmal einfügen
+    const NAV_AREAS = [
+        { key: 'top', container: 'header, .skinHeader, .headerTop, [class*="AppBar"]' },
+        { key: 'drawer', container: '.mainDrawer, [class*="Drawer-paper"], [class*="MuiDrawer"], [role="presentation"], nav' },
+    ];
+    const LIB_LINKS = 'a[href*="#/favorites"], a[href*="#/movies"], a[href*="#/tv"], a[href*="#/list"], a[href*="#/music"]';
+
     function addNavLink() {
-        if (document.querySelector('.wl-nav')) return;
-        // Vorhandene Links der Leiste: Favorites, Filme, Serien …
-        const links = [...document.querySelectorAll('a[href*="#/favorites"], a[href*="#/movies"], a[href*="#/tv"], a[href*="#/list"], a[href*="#/music"]')]
-            .filter((a) => a.closest('header, .skinHeader, .headerTop, [class*="AppBar"], nav') && a.offsetParent !== null);
+        for (const area of NAV_AREAS) addNavLinkIn(area);
+    }
+
+    function addNavLinkIn(area) {
+        const links = [...document.querySelectorAll(LIB_LINKS)].filter((a) => {
+            const box = a.closest(area.container);
+            // Seitenmenü-Links nicht als Leisten-Links zählen und umgekehrt
+            if (!box) return false;
+            if (area.key === 'top' && a.closest(NAV_AREAS[1].container.replace(', nav', ''))) return false;
+            return true;
+        });
         if (!links.length) return;
         const last = links[links.length - 1];
+        const scope = last.closest(area.container);
+        if (scope.querySelector('.wl-nav')) return;
 
         const link = last.cloneNode(true);
         for (const n of [link, ...link.querySelectorAll('*')]) {
@@ -258,7 +275,7 @@
             n.classList && [...n.classList].filter((c) => /active|selected/i.test(c)).forEach((c) => n.classList.remove(c));
         }
         link.setAttribute('href', '#');
-        link.classList.add('wl-nav');
+        link.classList.add('wl-nav', 'wl-nav-' + area.key);
 
         // Icon ersetzen (SVG oder Material-Icon), Grösse/Klassen vom Original übernehmen
         const icon = link.querySelector('svg') || link.querySelector('.material-icons');
@@ -269,12 +286,27 @@
             if (icon.getAttribute('class')) svg.setAttribute('class', icon.getAttribute('class'));
             icon.replaceWith(svg);
         }
-        // Beschriftung ersetzen: das letzte Element mit Text
-        const texts = [...link.querySelectorAll('*')].filter((n) => n.children.length === 0 && n.textContent.trim() && n.tagName !== 'svg');
-        if (texts.length) texts[texts.length - 1].textContent = 'Wunschliste';
-        else link.append(' Wunschliste');
+        // Beschriftung ersetzen: alle Textknoten durchgehen, ersten mit Inhalt → "Wunschliste", restliche leeren
+        const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+        let replaced = false;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (n.parentElement && n.parentElement.closest('svg, .material-icons')) continue;
+            if (!n.nodeValue.trim()) continue;
+            if (!replaced) { n.nodeValue = 'Wunschliste'; replaced = true; } else n.nodeValue = '';
+        }
+        if (!replaced) link.append('Wunschliste');
+        link.setAttribute('title', 'Wunschliste');
+        link.removeAttribute('aria-label');
 
-        link.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openDialog(); }, true);
+        link.addEventListener('click', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            // Seitenmenü auf dem Handy schliessen (Klick auf den abgedunkelten Hintergrund)
+            if (area.key === 'drawer') {
+                const backdrop = document.querySelector('[class*="Backdrop-root"], .mainDrawerHandle, .drawer-backdrop');
+                if (backdrop) backdrop.click();
+            }
+            openDialog();
+        }, true);
         last.after(link);
     }
 
@@ -314,7 +346,7 @@
     /* ---------- Styles ---------- */
 
     document.head.append(el('style', {}, `
-.wl-tile-img{background:linear-gradient(135deg,#00a4dc,#aa5cc3)!important;display:flex!important;align-items:center;justify-content:center}
+.wl-tile-img{background-color:#fff!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important}
 .wl-tile-text{color:#fff;font-size:2.4em;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.5)}
 .wl-overlay{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.75);display:flex;justify-content:center;align-items:flex-start;padding:6vh 1em;overflow:auto}
 .wl-dialog{background:#1c1c1e;color:#eee;border-radius:10px;width:min(720px,100%);padding:1.2em 1.4em;box-shadow:0 10px 40px rgba(0,0,0,.6)}
