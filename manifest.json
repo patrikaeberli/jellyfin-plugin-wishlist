@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
     "versions": [
       {
+        "version": "1.2.1.0",
+        "changelog": "Menü-Einträge ohne Eingriff in React",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.2.1/wishlist_1.2.1.0.zip",
+        "checksum": "cf32755e5e3bc01201c1b79bb876cd69",
+        "timestamp": "2026-12-19T22:27:09Z"
+      },
+      {
         "version": "1.2.0.0",
         "changelog": "Filmreihen, genauere Erkennung, Handy-Menü eigene Zeile",
         "targetAbi": "12.4.0.0",
