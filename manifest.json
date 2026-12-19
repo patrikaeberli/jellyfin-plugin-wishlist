@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
     "versions": [
       {
+        "version": "1.2.0.0",
+        "changelog": "Filmreihen, genauere Erkennung, Handy-Menü eigene Zeile",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.2.0/wishlist_1.2.0.0.zip",
+        "checksum": "07ff69ed4c4dd09425d2f4da5374d3b6",
+        "timestamp": "2026-12-19T22:09:00Z"
+      },
+      {
         "version": "1.1.1.0",
         "changelog": "Wunschliste im Handy-Menü, Kachelbild, Navbar-Text",
         "targetAbi": "12.4.0.0",
