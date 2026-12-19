@@ -14,6 +14,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
         services.AddSingleton<WishStore>();
+        services.AddSingleton<LibraryLookup>();
+        // Ein Objekt für beides: Hintergrunddienst (Auto-Erfüllen) und vom Controller nutzbar (✓ Erfüllt)
+        services.AddSingleton<WishFulfiller>();
+        services.AddHostedService(sp => sp.GetRequiredService<WishFulfiller>());
         services.AddTransient<IStartupFilter, ScriptInjectionStartupFilter>();
     }
 }

@@ -10,6 +10,9 @@ public class Requester
     public string UserId { get; set; } = "";
     public string UserName { get; set; } = "";
     public DateTime Date { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Hat die Person die Meldung „ist jetzt da“ schon gesehen?</summary>
+    public bool Notified { get; set; }
 }
 
 public class Wish
@@ -22,6 +25,14 @@ public class Wish
     public string? ImageUrl { get; set; }
     public DateTime Created { get; set; } = DateTime.UtcNow;
 
+    /// <summary>"open" oder "fulfilled"</summary>
+    public string Status { get; set; } = "open";
+
+    public DateTime? FulfilledAt { get; set; }
+
+    /// <summary>Jellyfin-Item, das den Wunsch erfüllt hat (für den Link „Ansehen“).</summary>
+    public string? FulfilledItemId { get; set; }
+
     /// <summary>Alle, die diesen Titel wünschen (erster = ursprünglicher Wunsch).</summary>
     public List<Requester> Requesters { get; set; } = new();
 
@@ -31,6 +42,9 @@ public class Wish
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? UserName { get; set; }
+
+    [JsonIgnore]
+    public bool IsOpen => Status != "fulfilled";
 }
 
 public enum AddResult
@@ -49,6 +63,7 @@ public class WishStore
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
     private readonly string _file;
     private readonly object _lock = new();
+    private List<Wish>? _cache;
 
     public WishStore(IApplicationPaths paths)
     {
@@ -61,17 +76,18 @@ public class WishStore
     {
         lock (_lock)
         {
-            return Load();
+            return Load().ToList();
         }
     }
 
-    /// <summary>Wunsch hinzufügen oder die Person beim bestehenden Wunsch ergänzen.</summary>
+    /// <summary>Wunsch hinzufügen oder die Person bei einem offenen, gleichen Wunsch ergänzen.</summary>
     public AddResult Add(Wish wish, Requester who, out Wish stored)
     {
         lock (_lock)
         {
             var list = Load();
-            var existing = list.FirstOrDefault(w =>
+            // Nur offene Wünsche zählen – ein erfüllter (und später wieder gelöschter) Titel darf neu gewünscht werden
+            var existing = list.Where(w => w.IsOpen).FirstOrDefault(w =>
                 (!string.IsNullOrEmpty(wish.TmdbId) && w.TmdbId == wish.TmdbId && w.Type == wish.Type)
                 || (string.Equals(w.Title, wish.Title, StringComparison.OrdinalIgnoreCase) && w.Year == wish.Year && w.Type == wish.Type));
 
@@ -96,6 +112,27 @@ public class WishStore
         }
     }
 
+    /// <summary>Als erfüllt markieren (wandert in den Verlauf). Gibt den Wunsch zurück, wenn er offen war.</summary>
+    public Wish? Fulfill(Guid id, string? itemId)
+    {
+        lock (_lock)
+        {
+            var list = Load();
+            var w = list.FirstOrDefault(x => x.Id == id && x.IsOpen);
+            if (w == null)
+            {
+                return null;
+            }
+
+            w.Status = "fulfilled";
+            w.FulfilledAt = DateTime.UtcNow;
+            w.FulfilledItemId = itemId;
+            Save(list);
+            return w;
+        }
+    }
+
+    /// <summary>Ganz entfernen – auch aus dem Verlauf.</summary>
     public bool Remove(Guid id)
     {
         lock (_lock)
@@ -111,11 +148,45 @@ public class WishStore
         }
     }
 
+    /// <summary>Erfüllte Wünsche, deren Meldung diese Person noch nicht gesehen hat.</summary>
+    public List<Wish> Unnotified(string userId)
+    {
+        lock (_lock)
+        {
+            return Load().Where(w => !w.IsOpen && w.Requesters.Any(r => r.UserId == userId && !r.Notified)).ToList();
+        }
+    }
+
+    public void MarkNotified(string userId, IEnumerable<Guid> ids)
+    {
+        lock (_lock)
+        {
+            var set = ids.ToHashSet();
+            var list = Load();
+            var changed = false;
+            foreach (var r in list.Where(w => set.Contains(w.Id)).SelectMany(w => w.Requesters).Where(r => r.UserId == userId && !r.Notified))
+            {
+                r.Notified = true;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                Save(list);
+            }
+        }
+    }
+
     private List<Wish> Load()
     {
+        if (_cache != null)
+        {
+            return _cache;   // Bibliotheks-Scans fragen oft – nicht jedes Mal die Datei lesen
+        }
+
         if (!File.Exists(_file))
         {
-            return new List<Wish>();
+            return _cache = new List<Wish>();
         }
 
         var list = JsonSerializer.Deserialize<List<Wish>>(File.ReadAllText(_file)) ?? new List<Wish>();
@@ -130,9 +201,13 @@ public class WishStore
         {
             w.UserId = null;
             w.UserName = null;
+            if (string.IsNullOrEmpty(w.Status))
+            {
+                w.Status = "open";
+            }
         }
 
-        return list;
+        return _cache = list;
     }
 
     private void Save(List<Wish> list)
@@ -140,5 +215,6 @@ public class WishStore
         var tmp = _file + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(list, JsonOpts));
         File.Move(tmp, _file, true);   // atomar ersetzen
+        _cache = list;
     }
 }

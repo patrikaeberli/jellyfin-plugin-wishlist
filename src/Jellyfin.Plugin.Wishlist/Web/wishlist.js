@@ -62,6 +62,12 @@
         const status = el('div', { class: 'wl-status' });
         const results = el('div', { class: 'wl-list' });
         const wishes = el('div', { class: 'wl-list' });
+        let view = 'open';   // 'open' = offene Wünsche, 'fulfilled' = Verlauf
+        const tabs = el('div', { class: 'wl-sub wl-tabs' });
+        const renderTabs = () => tabs.replaceChildren(
+            ...[['open', isAdmin ? 'Alle Wünsche' : 'Deine Wünsche'], ['fulfilled', 'Verlauf']].map(([v, label]) =>
+                el('button', { class: 'wl-tab' + (view === v ? ' active' : ''), type: 'button',
+                    onclick: () => { view = v; renderTabs(); loadWishes(); } }, label)));
 
         const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
         const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Backspace' && e.target !== input) { e.preventDefault(); close(); } };
@@ -71,7 +77,7 @@
                 el('div', { class: 'wl-head' }, 'Wunschliste',
                     el('button', { class: 'wl-close', type: 'button', onclick: close }, '✕')),
                 storage, input, status, results,
-                el('div', { class: 'wl-sub' }, isAdmin ? 'Alle Wünsche' : 'Deine Wünsche'),
+                tabs,
                 wishes));
         document.body.append(overlay);
         document.addEventListener('keydown', onKey, true);
@@ -82,20 +88,32 @@
             : el('div', { class: 'wl-poster' });
 
         async function loadWishes() {
-            const list = await api('Wishes');
-            wishes.replaceChildren(...(list.length ? list.map((w) => el('div', { class: 'wl-row' },
+            const history = view === 'fulfilled';
+            const list = await api('Wishes?status=' + view);
+            const date = (d) => new Date(d).toLocaleDateString('de-CH');
+            wishes.replaceChildren(...(list.length ? list.map((w) => el('div', { class: 'wl-row' + (history ? ' done' : '') },
                 poster(w.ImageUrl),
                 el('div', { class: 'wl-main' },
                     el('div', { class: 'wl-title' }, w.Title, w.Year ? ` (${w.Year})` : ''),
-                    el('div', { class: 'wl-meta' }, `${w.Type} · ${new Date(w.Created).toLocaleDateString('de-CH')}`),
+                    el('div', { class: 'wl-meta' }, history
+                        ? `${w.Type} · ✓ erfüllt am ${date(w.FulfilledAt)}`
+                        : `${w.Type} · ${date(w.Created)}`),
                     el('div', { class: 'wl-meta' }, whoText(w.RequestedBy || []),
                         (w.RequestedBy || []).length > 1 ? el('span', { class: 'wl-count' }, `${w.RequestedBy.length}×`) : null)),
-                isAdmin ? el('button', {
-                    class: 'wl-btn', type: 'button', title: 'Erledigt / entfernen',
-                    onclick: async () => { await api('Wishes/' + w.Id, 'DELETE'); loadWishes(); },
-                }, '✓ Erledigt') : null))
-                : [el('div', { class: 'wl-meta' }, 'Noch keine Wünsche.')]));
+                el('div', { class: 'wl-actions' },
+                    history && w.FulfilledItemId
+                        ? el('button', { class: 'wl-btn exists', type: 'button', onclick: () => openItem(w.FulfilledItemId) }, '▶ Ansehen') : null,
+                    isAdmin && !history ? el('button', {
+                        class: 'wl-btn', type: 'button', title: 'Als erfüllt markieren – kommt in den Verlauf, die Wünschenden werden benachrichtigt',
+                        onclick: async () => { await api('Wishes/' + w.Id + '/Fulfill', 'POST'); toast(`„${w.Title}“ ist erfüllt.`, true); loadWishes(); },
+                    }, '✓ Erfüllt') : null,
+                    isAdmin ? el('button', {
+                        class: 'wl-btn danger', type: 'button', title: 'Ganz löschen – auch aus dem Verlauf',
+                        onclick: async () => { if (confirm(`„${w.Title}“ löschen? Der Wunsch verschwindet für alle, auch aus dem Verlauf.`)) { await api('Wishes/' + w.Id, 'DELETE'); loadWishes(); } },
+                    }, '🗑 Löschen') : null)))
+                : [el('div', { class: 'wl-meta' }, history ? 'Noch keine erfüllten Wünsche.' : 'Noch keine Wünsche.')]));
         }
+        renderTabs();
 
         // Speicherbalken: "50 % · 10.0 TB / 20.0 TB belegt", grün / orange / rot
         async function loadStorage() {
@@ -218,6 +236,39 @@
         first.parentElement.append(tile);
     }
 
+    /* ---------- Meldung „Dein Wunsch ist da“ beim Öffnen von Jellyfin ---------- */
+
+    let notifiedFor = null;   // pro eingeloggtem User nur einmal pro Seitenaufruf prüfen
+
+    async function checkNotifications() {
+        const uid = client().getCurrentUserId();
+        if (notifiedFor === uid || document.querySelector('.wl-overlay')) return;
+        notifiedFor = uid;
+        let list;
+        try { list = await api('Notifications'); } catch (e) { return; }
+        if (!list || !list.length) return;
+
+        const seen = () => api('Notifications/Seen', 'POST', { ids: list.map((w) => w.Id) }).catch(() => {});
+        const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); seen(); };
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+        const go = (id) => { close(); location.hash = '#/details?id=' + id + '&serverId=' + client().serverId(); };
+
+        const overlay = el('div', { class: 'wl-overlay', onclick: (e) => { if (e.target === overlay) close(); } },
+            el('div', { class: 'wl-dialog wl-notify' },
+                el('div', { class: 'wl-head' }, list.length === 1 ? '🎬 Dein Wunsch ist da!' : `🎬 ${list.length} deiner Wünsche sind da!`),
+                ...list.map((w) => el('div', { class: 'wl-row' },
+                    w.ImageUrl ? el('img', { class: 'wl-poster', src: w.ImageUrl, alt: '' }) : el('div', { class: 'wl-poster' }),
+                    el('div', { class: 'wl-main' },
+                        el('div', { class: 'wl-title' }, w.Title, w.Year ? ` (${w.Year})` : ''),
+                        el('div', { class: 'wl-meta' }, w.Type + ' · jetzt verfügbar')),
+                    w.ItemId ? el('button', { class: 'wl-btn exists', type: 'button', onclick: () => go(w.ItemId) }, '▶ Ansehen') : null)),
+                el('div', { style: 'text-align:right;margin-top:1em' },
+                    el('button', { class: 'wl-btn primary', type: 'button', onclick: close }, 'OK'))));
+        document.body.append(overlay);
+        document.addEventListener('keydown', onKey, true);
+        setTimeout(() => { const b = overlay.querySelector('.wl-btn'); if (b) b.focus(); }, 50);
+    }
+
     /* ---------- Styles ---------- */
 
     document.head.append(el('style', {}, `
@@ -247,6 +298,13 @@
 .wl-storage-msg{margin-top:.5em;padding:.5em .8em;border-radius:5px;font-weight:600}
 .wl-storage.warn .wl-storage-msg{background:rgba(249,168,37,.15);color:#f9a825}
 .wl-storage.full .wl-storage-msg{background:rgba(198,40,40,.2);color:#ff6b6b}
+.wl-tabs{display:flex;gap:.4em}
+.wl-tab{background:#2a2a2d;color:#ccc;border:0;border-radius:5px;padding:.45em .9em;cursor:pointer;font-weight:600}
+.wl-tab.active{background:#00a4dc;color:#fff}
+.wl-actions{display:flex;gap:.4em;flex:none;flex-wrap:wrap;justify-content:flex-end}
+.wl-btn.danger:hover{background:#c62828;color:#fff}
+.wl-row.done .wl-title{opacity:.85}
+.wl-notify .wl-row{cursor:default}
 .wl-btn.exists{background:#2e7d32;color:#fff}
 .wl-count{margin-left:.5em;background:#aa5cc3;color:#fff;border-radius:10px;padding:0 .5em;font-size:.9em}
 .wl-btn:disabled{opacity:.6;cursor:default}
@@ -260,6 +318,6 @@
     let t = null;
     new MutationObserver(() => {
         clearTimeout(t);
-        t = setTimeout(() => { if (client()) addTile(); }, 300);
+        t = setTimeout(() => { if (client()) { addTile(); checkNotifications(); } }, 300);
     }).observe(document.body, { childList: true, subtree: true });
 })();

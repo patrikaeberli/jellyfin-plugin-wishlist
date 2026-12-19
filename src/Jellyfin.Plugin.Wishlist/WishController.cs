@@ -22,12 +22,16 @@ public class WishController : ControllerBase
     private readonly IProviderManager _providers;
     private readonly ILibraryManager _library;
     private readonly WishStore _store;
+    private readonly LibraryLookup _lookup;
+    private readonly WishFulfiller _fulfiller;
 
-    public WishController(IProviderManager providers, ILibraryManager library, WishStore store)
+    public WishController(IProviderManager providers, ILibraryManager library, WishStore store, LibraryLookup lookup, WishFulfiller fulfiller)
     {
         _providers = providers;
         _library = library;
         _store = store;
+        _lookup = lookup;
+        _fulfiller = fulfiller;
     }
 
     // ---- Script für das Web-UI (ohne Login, wird beim Laden der Seite geholt) ----
@@ -74,7 +78,7 @@ public class WishController : ControllerBase
             .Select(s =>
             {
                 // Schon auf dem Server? → im UI "Schon vorhanden" statt "Wünschen"
-                var item = FindInLibrary(s.TmdbId, s.Type, s.Title, s.Year);
+                var item = _lookup.Find(s.TmdbId, s.Type, s.Title, s.Year);
                 return item == null ? s : s with { InLibrary = true, LibraryItemId = item.Id.ToString("N") };
             })
             .ToList();
@@ -128,28 +132,72 @@ public class WishController : ControllerBase
         });
     }
 
-    // ---- Wünsche lesen: Admins sehen alle, normale User nur ihre eigenen ----
+    // ---- Wünsche lesen: ?status=open (Standard) oder fulfilled (Verlauf).
+    //      Admins sehen alle, normale User nur ihre eigenen ----
     [HttpGet("Wishes")]
     [Authorize]
-    public IActionResult GetWishes()
+    public IActionResult GetWishes([FromQuery] string? status)
     {
         var me = UserId;
-        var list = _store.GetAll()
-            .Where(w => IsAdmin || w.Requesters.Any(r => r.UserId == me))
-            .OrderByDescending(w => w.Requesters.Count)      // meistgewünscht zuoberst
-            .ThenByDescending(w => w.Created)
-            .Select(w => new
-            {
-                w.Id,
-                w.Title,
-                w.Year,
-                w.Type,
-                w.TmdbId,
-                w.ImageUrl,
-                w.Created,
-                RequestedBy = w.Requesters.Select(r => r.UserName).ToList(),
-            });
-        return Ok(list);
+        var history = status == "fulfilled";
+        var mine = _store.GetAll()
+            .Where(w => w.IsOpen != history)
+            .Where(w => IsAdmin || w.Requesters.Any(r => r.UserId == me));
+
+        var sorted = history
+            ? mine.OrderByDescending(w => w.FulfilledAt)                                   // Verlauf: neueste zuerst
+            : mine.OrderByDescending(w => w.Requesters.Count).ThenByDescending(w => w.Created);  // meistgewünscht zuoberst
+
+        return Ok(sorted.Select(w => new
+        {
+            w.Id,
+            w.Title,
+            w.Year,
+            w.Type,
+            w.TmdbId,
+            w.ImageUrl,
+            w.Created,
+            w.Status,
+            w.FulfilledAt,
+            w.FulfilledItemId,
+            RequestedBy = w.Requesters.Select(r => r.UserName).ToList(),
+        }));
+    }
+
+    // ---- Admin: als erfüllt markieren → Verlauf + Meldung an die Wünschenden ----
+    [HttpPost("Wishes/{id}/Fulfill")]
+    [Authorize(Policy = "RequiresElevation")]
+    public IActionResult FulfillWish(Guid id)
+    {
+        var w = _store.GetAll().FirstOrDefault(x => x.Id == id);
+        if (w == null)
+        {
+            return NotFound();
+        }
+
+        var item = _lookup.Find(w.TmdbId, w.Type, w.Title, w.Year);
+        return _fulfiller.Complete(id, item?.Id.ToString("N")) != null ? NoContent() : NotFound();
+    }
+
+    // ---- Meldungen „ist jetzt da“, die ich noch nicht gesehen habe ----
+    [HttpGet("Notifications")]
+    [Authorize]
+    public IActionResult Notifications() => Ok(_store.Unnotified(UserId).Select(w => new
+    {
+        w.Id,
+        w.Title,
+        w.Year,
+        w.Type,
+        w.ImageUrl,
+        ItemId = w.FulfilledItemId,
+    }));
+
+    [HttpPost("Notifications/Seen")]
+    [Authorize]
+    public IActionResult NotificationsSeen([FromBody] SeenRequest req)
+    {
+        _store.MarkNotified(UserId, req.Ids ?? new List<Guid>());
+        return NoContent();
     }
 
     // ---- Wunsch abschicken ----
@@ -172,7 +220,7 @@ public class WishController : ControllerBase
         };
 
         // Gibt es den Titel schon auf dem Server?
-        var inLibrary = FindInLibrary(wish.TmdbId, wish.Type, wish.Title, wish.Year);
+        var inLibrary = _lookup.Find(wish.TmdbId, wish.Type, wish.Title, wish.Year);
         if (inLibrary != null)
         {
             return Ok(new
@@ -195,7 +243,7 @@ public class WishController : ControllerBase
         };
     }
 
-    // ---- Wunsch löschen (nur Admins, z.B. wenn erledigt) ----
+    // ---- Wunsch löschen (nur Admins) – verschwindet ganz, auch aus dem Verlauf ----
     [HttpDelete("Wishes/{id}")]
     [Authorize(Policy = "RequiresElevation")]
     public IActionResult DeleteWish(Guid id) => _store.Remove(id) ? NoContent() : NotFound();
@@ -213,33 +261,6 @@ public class WishController : ControllerBase
         _ => $"Du und {others} andere wünschen „{title}“",
     };
 
-    /// <summary>Sucht einen Titel in der Bibliothek, zuerst per TMDB-ID, sonst per Name + Jahr.</summary>
-    private BaseItem? FindInLibrary(string? tmdbId, string type, string title, int? year)
-    {
-        bool TypeMatches(BaseItem i) => type == "Serie" ? i is Series : i is Movie;
-
-        if (!string.IsNullOrEmpty(tmdbId))
-        {
-            var byId = _library.GetItemList(new InternalItemsQuery
-            {
-                Recursive = true,
-                HasAnyProviderId = new Dictionary<string, string> { ["Tmdb"] = tmdbId },
-            }).FirstOrDefault(TypeMatches);
-            if (byId != null)
-            {
-                return byId;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return null;
-        }
-
-        return _library.GetItemList(new InternalItemsQuery { Recursive = true, Name = title })
-            .FirstOrDefault(i => TypeMatches(i) && (year == null || i.ProductionYear == null || i.ProductionYear == year));
-    }
-
     private static Suggestion Map(RemoteSearchResult r, string type)
     {
         string? tmdb = null;
@@ -253,6 +274,11 @@ public record Suggestion(string Title, int? Year, string Type, string? TmdbId, s
     public bool InLibrary { get; init; }
 
     public string? LibraryItemId { get; init; }
+}
+
+public class SeenRequest
+{
+    public List<Guid>? Ids { get; set; }
 }
 
 public class WishRequest
