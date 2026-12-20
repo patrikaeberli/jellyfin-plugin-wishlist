@@ -365,7 +365,7 @@
     window.addEventListener('hashchange', handleMenuHash);
     // Leiste kann sich beim Scrollen ein-/ausblenden → Position nachführen (max. 1× pro Frame)
     let navRaf = 0;
-    const followNav = () => { if (navRaf) return; navRaf = requestAnimationFrame(() => { navRaf = 0; if (client()) addNavLink(); }); };
+    const followNav = () => { if (navRaf) return; navRaf = requestAnimationFrame(() => { navRaf = 0; if (client()) addNavLink(); else if (navBtn) navBtn.style.display = 'none'; }); };
     window.addEventListener('resize', followNav);
     window.addEventListener('scroll', followNav, { passive: true, capture: true });
 
@@ -458,6 +458,9 @@
     let t = null;
     new MutationObserver(() => {
         clearTimeout(t);
-        t = setTimeout(() => { if (client()) { addTile(); addNavLink(); handleMenuHash(); checkNotifications(); } }, 300);
+        t = setTimeout(() => {
+            if (client()) { addTile(); addNavLink(); handleMenuHash(); checkNotifications(); }
+            else if (navBtn) navBtn.style.display = 'none';   // abgemeldet / Login-Seite: kein Wunschliste-Link
+        }, 300);
     }).observe(document.body, { childList: true, subtree: true });
 })();
