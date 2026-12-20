@@ -315,8 +315,12 @@
             navBtn.append(el('span', {}, 'Wunschliste'));
             document.body.append(navBtn);
         }
+        // Zeigt Jellyfin den offiziellen Menülink „Wunschliste“ (aus config.json) schon in der Leiste an,
+        // braucht es keinen zweiten – sonst stünde „Wunschliste“ doppelt da
+        const official = [...document.querySelectorAll('a[href*="' + MENU_MARK + '"]')]
+            .some((a) => !a.classList.contains('wl-nav-fixed') && a.getBoundingClientRect().width > 0);
         // Keine Leisten-Links sichtbar (Handy, Player, Dialog) → ausblenden
-        if (!last || document.querySelector('.videoPlayerContainer:not(.hide), .wl-overlay')) {
+        if (official || !last || document.querySelector('.videoPlayerContainer:not(.hide), .wl-overlay')) {
             navBtn.style.display = 'none';
             return;
         }
