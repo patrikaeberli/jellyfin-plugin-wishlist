@@ -28,6 +28,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         yield return new PluginPageInfo
         {
             Name = Name,
+            // Eigener Eintrag links im Dashboard unter „Plugins“ (wie beim Intro Skipper)
+            EnableInMainMenu = true,
+            MenuIcon = "playlist_add",
             EmbeddedResourcePath = "Jellyfin.Plugin.Wishlist.Configuration.configPage.html",
         };
     }

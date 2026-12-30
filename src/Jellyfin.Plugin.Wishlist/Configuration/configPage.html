@@ -10,6 +10,12 @@
         <div class="content-primary">
             <h2 class="sectionTitle">Wunschliste</h2>
 
+            <div class="wlc-tabs">
+                <button is="emby-button" type="button" class="raised emby-button wlc-tab" data-view="open">Offene Wünsche</button>
+                <button is="emby-button" type="button" class="raised emby-button wlc-tab" data-view="fulfilled">Verlauf</button>
+            </div>
+            <div id="WishlistList" class="wlc-list"><p class="fieldDescription">Lade…</p></div>
+
             <h3>Filmreihen</h3>
             <p id="WishlistCollectionStatus" class="fieldDescription">Prüfe…</p>
 
@@ -32,6 +38,20 @@
         </div>
     </div>
 
+    <style>
+        #WishlistConfigPage .wlc-tabs { display: flex; gap: .5em; margin: 1em 0; }
+        #WishlistConfigPage .wlc-tab.active { background: #00a4dc; color: #fff; }
+        #WishlistConfigPage .wlc-list { margin-bottom: 2em; }
+        #WishlistConfigPage .wlc-row { display: flex; align-items: center; gap: 1em; padding: .6em 0; border-bottom: 1px solid rgba(255,255,255,.1); }
+        #WishlistConfigPage .wlc-poster { width: 46px; height: 69px; object-fit: cover; border-radius: 4px; background: rgba(255,255,255,.08); flex: none; }
+        #WishlistConfigPage .wlc-info { flex: 1; min-width: 0; }
+        #WishlistConfigPage .wlc-title { font-weight: 600; }
+        #WishlistConfigPage .wlc-meta { opacity: .7; font-size: .9em; }
+        #WishlistConfigPage .wlc-count { display: inline-block; margin-left: .4em; padding: 0 .5em; border-radius: 1em; background: #7a4fbf; color: #fff; font-size: .85em; }
+        #WishlistConfigPage .wlc-actions { display: flex; gap: .4em; flex: none; }
+        #WishlistConfigPage .wlc-actions button { margin: 0; }
+    </style>
+
     <script type="text/javascript">
         (function () {
             var pluginId = '2c9df1b6-0789-41b4-8a7f-293af9129f1f';
@@ -53,7 +73,63 @@
                     .catch(function () { el.textContent = 'Status unbekannt.'; });
             }
 
+            var view = 'open';
+            function fmt(d) { return d ? new Date(d).toLocaleDateString('de-CH') : ''; }
+            function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+
+            function loadWishes() {
+                var list = page.querySelector('#WishlistList');
+                page.querySelectorAll('.wlc-tab').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === view); });
+                ApiClient.fetch({ url: ApiClient.getUrl('Wishlist/Wishes', { status: view }), type: 'GET', dataType: 'json' })
+                    .then(function (items) {
+                        if (!items.length) {
+                            list.innerHTML = '<p class="fieldDescription">' + (view === 'open' ? 'Keine offenen Wünsche.' : 'Noch nichts erfüllt.') + '</p>';
+                            return;
+                        }
+                        list.innerHTML = items.map(function (w) {
+                            var by = (w.RequestedBy || []).join(', ');
+                            var meta = esc(w.Type) + ' · ' + (view === 'open'
+                                ? 'gewünscht am ' + fmt(w.Created)
+                                : 'erfüllt am ' + fmt(w.FulfilledAt)) + (by ? ' · von ' + esc(by) : '');
+                            var count = (w.RequestedBy || []).length > 1 ? '<span class="wlc-count">' + w.RequestedBy.length + '×</span>' : '';
+                            var actions = (view === 'open'
+                                    ? '<button is="emby-button" type="button" class="raised emby-button" data-act="fulfill" data-id="' + w.Id + '">✓ Erfüllt</button>'
+                                    : (w.FulfilledItemId ? '<button is="emby-button" type="button" class="raised emby-button" data-act="open" data-item="' + w.FulfilledItemId + '">Ansehen</button>' : ''))
+                                + '<button is="emby-button" type="button" class="raised emby-button" data-act="delete" data-id="' + w.Id + '" data-title="' + esc(w.Title) + '">Löschen</button>';
+                            var img = w.ImageUrl ? '<img class="wlc-poster" loading="lazy" src="' + esc(w.ImageUrl) + '" alt="">' : '<div class="wlc-poster"></div>';
+                            return '<div class="wlc-row">' + img
+                                + '<div class="wlc-info"><div class="wlc-title">' + esc(w.Title) + (w.Year ? ' (' + w.Year + ')' : '') + count + '</div>'
+                                + '<div class="wlc-meta">' + meta + '</div></div>'
+                                + '<div class="wlc-actions">' + actions + '</div></div>';
+                        }).join('');
+                    })
+                    .catch(function () { list.innerHTML = '<p class="fieldDescription">Wünsche konnten nicht geladen werden.</p>'; });
+            }
+
+            page.querySelectorAll('.wlc-tab').forEach(function (b) {
+                b.addEventListener('click', function () { view = b.getAttribute('data-view'); loadWishes(); });
+            });
+
+            page.querySelector('#WishlistList').addEventListener('click', function (e) {
+                var b = e.target.closest('button[data-act]');
+                if (!b) return;
+                var act = b.getAttribute('data-act');
+                if (act === 'open') {
+                    location.hash = '#/details?id=' + b.getAttribute('data-item');
+                    return;
+                }
+                if (act === 'delete' && !confirm('„' + b.getAttribute('data-title') + '“ endgültig löschen (auch aus dem Verlauf)?')) return;
+                var id = b.getAttribute('data-id');
+                loading(true);
+                ApiClient.ajax({
+                    url: ApiClient.getUrl(act === 'fulfill' ? 'Wishlist/Wishes/' + id + '/Fulfill' : 'Wishlist/Wishes/' + id),
+                    type: act === 'fulfill' ? 'POST' : 'DELETE'
+                }).then(function () { loading(false); loadWishes(); },
+                        function () { loading(false); alert('Aktion fehlgeschlagen.'); });
+            });
+
             page.addEventListener('pageshow', function () {
+                loadWishes();
                 loading(true);
                 ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                     page.querySelector('#TmdbApiKey').value = config.TmdbApiKey || '';
