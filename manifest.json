@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/patrikaeberli/jellyfin-plugin-wishlist/main/images/logo.png",
     "versions": [
       {
+        "version": "1.0.3.0",
+        "changelog": "Dashboard: eigener Menüeintrag unter Plugins; Einstellungsseite zeigt offene Wünsche und Verlauf (erfüllen, löschen, ansehen)",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/patrikaeberli/jellyfin-plugin-wishlist/releases/download/v1.0.3/wishlist_1.0.3.0.zip",
+        "checksum": "ce20148af868db13905e99a4b7f8d513",
+        "timestamp": "2026-12-30T15:40:05Z"
+      },
+      {
         "version": "1.0.2.0",
         "changelog": "Login-Seite: Wunschliste-Link ausblenden",
         "targetAbi": "12.4.0.0",
