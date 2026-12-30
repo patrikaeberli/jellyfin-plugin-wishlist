@@ -341,9 +341,34 @@
         if (right > window.innerWidth - 220) navBtn.style.display = 'none';
     }
 
+    // Seitenmenü (Handy: MUI-Drawer als Modal) schliessen. Bleibt es offen, holt seine Fokusfalle
+    // den Fokus sofort zurück – das Suchfeld der Wunschliste liesse sich dann nicht antippen.
+    const OPEN_DRAWER = '.MuiDrawer-root.MuiModal-root:not(.MuiModal-hidden), .MuiDrawer-modal:not(.MuiModal-hidden)';
+    function drawerOpen() {
+        return [...document.querySelectorAll(OPEN_DRAWER)].some((d) => {
+            const paper = d.querySelector('.MuiDrawer-paper, .MuiPaper-root');
+            const r = (paper || d).getBoundingClientRect();
+            return r.width > 0 && r.right > 0;
+        });
+    }
     function closeDrawer() {
-        const backdrop = document.querySelector('[class*="Backdrop-root"], .drawer-backdrop, .mainDrawerHandle');
-        if (backdrop) backdrop.click();
+        for (const d of document.querySelectorAll(OPEN_DRAWER)) {
+            const bd = d.querySelector('.MuiBackdrop-root, [class*="Backdrop-root"]');
+            if (bd) bd.click();
+            // Fallback: MUI schliesst Modals auch per Escape
+            d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        }
+        const legacy = document.querySelector('.drawer-backdrop, .mainDrawerHandle');
+        if (legacy && document.querySelector('.mainDrawer.drawer-open')) legacy.click();
+    }
+    // Dialog erst öffnen, wenn das Seitenmenü wirklich zu ist (max. ~1.5 s warten)
+    function openAfterDrawer(tries = 0) {
+        if (drawerOpen() && tries < 15) {
+            if (tries % 5 === 0) closeDrawer();
+            setTimeout(() => openAfterDrawer(tries + 1), 100);
+            return;
+        }
+        openDialog();
     }
 
     // Klick auf den Menülink „Wunschliste“ im Seitenmenü abfangen (er hätte sonst einen neuen Tab geöffnet)
@@ -353,7 +378,7 @@
         e.preventDefault();
         e.stopPropagation();
         closeDrawer();
-        setTimeout(openDialog, 150);
+        setTimeout(openAfterDrawer, 150);
     }, true);
 
     // Falls die Seite doch mit ?wunschliste=1 geöffnet wurde (z.B. neuer Tab): Dialog öffnen, Adresse aufräumen
